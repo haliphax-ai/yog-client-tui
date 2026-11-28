@@ -15,37 +15,20 @@
  */
 import type { ToolResultEvent, TurnEvents, TokenUsage } from "../client/index.ts";
 import { formatDuration, formatRuntime, formatTokenTotal, tokenCountNote } from "./toolFormat.ts";
-import { displayWidth, truncateAnsi } from "../util/index.ts";
+import { displayWidth, stripAnsi, truncateAnsi } from "../util/index.ts";
+import { turnTokenDelta, usageTokenParts, withTokenDetail } from "./turnUsage.ts";
+import { AbortNotice } from "./turnNotice.ts";
 import type { LogEntry } from "./entries.ts";
 import { noticeLine } from "./notices.ts";
 import { annotateToolCall, toolCallEntry, toolResultEntries } from "./toolEntries.ts";
+import {
+  decodeHarnessNotices,
+  harnessNoticeEntries,
+  isHarnessNoticeTool,
+} from "./harnessNotice.ts";
 import type { TurnHost } from "./turnHost.ts";
 
 export type { TurnHost } from "./turnHost.ts";
-/** Turn-level total for a usage object (total field, else prompt+completion). */
-function usageTotalOf(usage: TokenUsage | undefined): number {
-  if (usage === undefined) return 0;
-  if (typeof usage.total_tokens === "number") return usage.total_tokens;
-  return (
-    (typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : 0) +
-    (typeof usage.completion_tokens === "number" ? usage.completion_tokens : 0)
-  );
-}
-
-/** Human-readable "N prompt · N completion · N total" segments for a terminal
- * notice (max_rounds stop / abort). Empty when the turn has no usage. */
-export function usageTokenParts(usage: TokenUsage | undefined): string[] {
-  const parts: string[] = [];
-  if (usage === undefined) return parts;
-  if (typeof usage.prompt_tokens === "number")
-    parts.push(`${usage.prompt_tokens.toLocaleString("en-US")} prompt`);
-  if (typeof usage.completion_tokens === "number")
-    parts.push(`${usage.completion_tokens.toLocaleString("en-US")} completion`);
-  if (typeof usage.total_tokens === "number")
-    parts.push(`${usage.total_tokens.toLocaleString("en-US")} total`);
-  return parts.join(" · ") === "" ? [] : parts;
-}
-
 /**
  * The streaming assistant prose segment of one turn: opens a streaming
  * entry on the first delta, appends verbatim (re-split on newlines), and
@@ -129,14 +112,11 @@ function finishSummary(
 ): LogEntry {
   const summary: string[] = [`runtime ${formatRuntime(durationMs)}`];
   summary.push(`${calls} tool call${calls === 1 ? "" : "s"}`);
-  if (usage !== undefined) {
-    // The server reports the full hydrated-context total, not this turn's
-    // contribution — show the delta against the session total before the
-    // turn ran (baseline 0 when unknown/first).
-    const prev = host.prevTokenTotal?.() ?? 0;
-    const delta = Math.max(0, usageTotalOf(usage) - prev);
-    if (delta > 0) summary.push(`${formatTokenTotal(delta)} tokens`);
-  }
+  // The server reports the full hydrated-context total, not this turn's
+  // contribution — show the delta against the session total before the
+  // turn ran (baseline 0 when unknown/first).
+  const delta = turnTokenDelta(usage, host.prevTokenTotal?.() ?? 0);
+  if (delta > 0) summary.push(`${formatTokenTotal(delta)} tokens`);
   return { kind: "status", lines: [summary.join(" · ")] };
 }
 
@@ -158,8 +138,13 @@ function resultEntriesFor(host: TurnHost, ev: ToolResultEvent): LogEntry[] {
 /** An ORPHAN result — a result whose call row is not pending (its call
  *  line predates this presenter, e.g. after recovery). Standalone ✅/❌
  *  line, plus the result components on success; the call id is the item
- *  id for the copy path. */
+ *  id for the copy path. A harness_notice result renders its notices
+ *  instead of the ✅/❌ + blob (same branch as the paired path). */
 function orphanResult(host: TurnHost, ev: ToolResultEvent): void {
+  if (isHarnessNoticeTool(ev.name)) {
+    pushHarnessResult(host, ev);
+    return;
+  }
   host.append("tool", [
     `${ev.ok ? "✅" : "❌"} ${ev.name || "tool"}${ev.ok ? "" : ` ${ev.error ?? "failed"}`}`,
   ]);
@@ -178,12 +163,29 @@ function insertPairedResult(host: TurnHost, call: LogEntry, ev: ToolResultEvent)
   host.entries.splice(at === -1 ? host.entries.length : at + 1, 0, ...results);
 }
 
+/** Push a harness_notice result's entries (the paired and orphan paths
+ *  share this branch — notice lines plus any attached tool result, no
+ *  result blob). The result entries carry the call id as their copy item
+ *  id, like every other paired result. */
+function pushHarnessResult(host: TurnHost, ev: ToolResultEvent): void {
+  // The result entries are the transcript item: stamp the call id as the
+  // copy item id, the same rule every other paired result follows.
+  host.entries.push(
+    ...stampCopy(harnessNoticeEntries(decodeHarnessNotices(ev.result) ?? []), ev.id),
+  );
+}
+
 /**
  * Build the live-turn `TurnEvents` handler set. One instance per turn
  * (one `submit()`); the returned callbacks mutate the host's log and
  * request renders through it.
  */
+
 export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): TurnEvents {
+  // The abort-notice state machine (see `turnNotice.ts`): one Esc, one
+  // line — the bare terminal holds its entry; the totals-bearing terminal
+  // fills it in place. Per-turn state (one instance per handler set).
+  const abortNotice = new AbortNotice(host.entries, host.append);
   // Tool call id → its log entry, so results can annotate the call line.
   const pendingToolCalls = new Map<string, LogEntry>();
   // Tool calls announced during this turn (reset per presenter = per turn).
@@ -193,11 +195,20 @@ export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): Tur
     onDelta: (text) => prose.append(text),
 
     onToolCall: (id, name, args) => {
-      toolCallsThisTurn += 1;
       // A tool call ends the open prose segment: close it on the spot so
       // any later prose streams into a fresh block of its own (the onDelta
       // tail guard below is the generic backstop).
       prose.close();
+      if (isHarnessNoticeTool(name)) {
+        // The harness-notice synthetic renders nothing on the call side —
+        // all information lives in the result — but it still registers so
+        // its result pairs (as notices, not a blob). The pending map only
+        // needs AN entry to pair against; a bare marker never renders.
+        pendingToolCalls.set(id, { kind: "tool", lines: [], harnessTool: name });
+        host.requestRender();
+        return;
+      }
+      toolCallsThisTurn += 1;
       const entry = toolCallEntry(id, name, args, host.width());
       entry.copyIds = { itemId: id };
       host.entries.push(entry);
@@ -214,6 +225,14 @@ export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): Tur
         return;
       }
       pendingToolCalls.delete(ev.id);
+      // A harness_notice pair renders its notices (plus any attached tool
+      // result) instead of a result blob; there is no call row to annotate
+      // — all information lives in the result.
+      if (call.harnessTool !== undefined) {
+        pushHarnessResult(host, ev);
+        host.requestRender();
+        return;
+      }
       annotateToolCall(call, ev.ok, ev.error);
       // The last result of a round drains the pending map — the one place
       // the round's REAL promptDelta folds into live session totals, so a
@@ -231,10 +250,11 @@ export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): Tur
       const trimmed = reason.replace(/^turn aborted\s*—?\s*/, "");
       // End-of-turn counts for an aborted turn (cut-point usage from the
       // server), mirroring the max_rounds notice's rich token breakdown.
-      const tokenParts = usageTokenParts(usage);
-      const detail =
-        tokenParts.length > 0 ? `${trimmed} · tokens: ${tokenParts.join(" · ")}` : trimmed;
-      host.append("notice", noticeLine("notice", "turn aborted", detail));
+      // One Esc can abort a FIFO chain (a wake head + the queued turn):
+      // each emits its own turn.aborted — the machine collapses the
+      // consecutive identical notices and lets the totals-bearing event
+      // fill the bare one in place (never a second line — yog#146).
+      abortNotice.append(withTokenDetail(trimmed, usage), usage !== undefined);
     },
 
     onRateLimited: (info) => {
@@ -264,17 +284,13 @@ export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): Tur
       // turn finished; notices are reserved for terminations outside that path
       // (capped rounds), where the label is genuinely informative. A capped
       // turn keeps the rich token breakdown on the notice's detail line.
-      const tokenParts = usageTokenParts(usage);
+      // The dark-grey per-turn summary below is the happy-path signal that the
+      // turn finished; notices are reserved for terminations outside that path
+      // (capped rounds), where the label is genuinely informative. A capped
+      // turn keeps the rich token breakdown on the notice's detail line.
       if (stopReason === "max_rounds") {
         const detail = `reached the tool-round cap after ${Math.max(1, Math.round(durationMs / 1000))}s`;
-        host.append(
-          "notice",
-          noticeLine(
-            "notice",
-            "turn stopped",
-            tokenParts.length > 0 ? `${detail} · tokens: ${tokenParts.join(" · ")}` : detail,
-          ),
-        );
+        host.append("notice", noticeLine("notice", "turn stopped", withTokenDetail(detail, usage)));
       }
       // Per-turn summary line: runtime · tool calls · tokens (abbreviated).
       // The tool-call total is for THIS turn only — each presenter is created
