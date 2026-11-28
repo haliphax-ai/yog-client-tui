@@ -79,12 +79,8 @@ export {
 } from "./toolFormat.ts";
 export { stepFor, type Step } from "./rehydrateSteps.ts";
 export { TurnTracker, turnIdOf, usageTotal } from "./turnTracker.ts";
-export {
-  type ProseStream,
-  createTurnEventHandlers,
-  createTurnLifecycle,
-  usageTokenParts,
-} from "./turnEvents.ts";
+export { type ProseStream, createTurnEventHandlers, createTurnLifecycle } from "./turnEvents.ts";
+export { usageTokenParts, withTokenDetail } from "./turnUsage.ts";
 export {
   type TranscriptEntry,
   type TranscriptRole,

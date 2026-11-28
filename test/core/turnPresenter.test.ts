@@ -311,6 +311,31 @@ describe("createTurnPresenter", () => {
     expect(entries.at(-1)).toEqual(notices.at(-1));
   });
 
+  it("fills the pending abort notice in place when usage arrives (one Esc, one line)", () => {
+    // yog#146 — the wire can carry the abort terminal TWICE: the engine's
+    // own event (no cut-point usage yet) and the adapter's synthesized
+    // one (the totals attached). The second must FILL the first's entry
+    // in place, never append a second notice.
+    const { host, entries } = makeHost();
+    const turn = createTurnPresenter(host);
+    turn.events.onAborted?.("turn aborted by operator");
+    expect(entries.filter((e) => e.kind === "notice")).toHaveLength(1);
+    turn.events.onAborted?.("turn aborted by operator", {
+      prompt_tokens: 1000,
+      completion_tokens: 500,
+      total_tokens: 1500,
+    });
+    const notices = entries.filter((e) => e.kind === "notice");
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toEqual({
+      kind: "notice",
+      lines: [
+        "⏹️ turn aborted",
+        "by operator · tokens: 1,000 prompt · 500 completion · 1,500 total",
+      ],
+    });
+  });
+
   it("logs a max_rounds stop as a notice entry with a cap summary", () => {
     const { host, entries } = makeHost();
     const turn = createTurnPresenter(host);

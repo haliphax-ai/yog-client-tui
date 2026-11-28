@@ -16,6 +16,8 @@
 import type { ToolResultEvent, TurnEvents, TokenUsage } from "../client/index.ts";
 import { formatDuration, formatRuntime, formatTokenTotal, tokenCountNote } from "./toolFormat.ts";
 import { displayWidth, stripAnsi, truncateAnsi } from "../util/index.ts";
+import { turnTokenDelta, usageTokenParts, withTokenDetail } from "./turnUsage.ts";
+import { AbortNotice } from "./turnNotice.ts";
 import type { LogEntry } from "./entries.ts";
 import { noticeLine } from "./notices.ts";
 import { annotateToolCall, toolCallEntry, toolResultEntries } from "./toolEntries.ts";
@@ -27,30 +29,6 @@ import {
 import type { TurnHost } from "./turnHost.ts";
 
 export type { TurnHost } from "./turnHost.ts";
-/** Turn-level total for a usage object (total field, else prompt+completion). */
-function usageTotalOf(usage: TokenUsage | undefined): number {
-  if (usage === undefined) return 0;
-  if (typeof usage.total_tokens === "number") return usage.total_tokens;
-  return (
-    (typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : 0) +
-    (typeof usage.completion_tokens === "number" ? usage.completion_tokens : 0)
-  );
-}
-
-/** Human-readable "N prompt · N completion · N total" segments for a terminal
- * notice (max_rounds stop / abort). Empty when the turn has no usage. */
-export function usageTokenParts(usage: TokenUsage | undefined): string[] {
-  const parts: string[] = [];
-  if (usage === undefined) return parts;
-  if (typeof usage.prompt_tokens === "number")
-    parts.push(`${usage.prompt_tokens.toLocaleString("en-US")} prompt`);
-  if (typeof usage.completion_tokens === "number")
-    parts.push(`${usage.completion_tokens.toLocaleString("en-US")} completion`);
-  if (typeof usage.total_tokens === "number")
-    parts.push(`${usage.total_tokens.toLocaleString("en-US")} total`);
-  return parts.join(" · ") === "" ? [] : parts;
-}
-
 /**
  * The streaming assistant prose segment of one turn: opens a streaming
  * entry on the first delta, appends verbatim (re-split on newlines), and
@@ -134,14 +112,11 @@ function finishSummary(
 ): LogEntry {
   const summary: string[] = [`runtime ${formatRuntime(durationMs)}`];
   summary.push(`${calls} tool call${calls === 1 ? "" : "s"}`);
-  if (usage !== undefined) {
-    // The server reports the full hydrated-context total, not this turn's
-    // contribution — show the delta against the session total before the
-    // turn ran (baseline 0 when unknown/first).
-    const prev = host.prevTokenTotal?.() ?? 0;
-    const delta = Math.max(0, usageTotalOf(usage) - prev);
-    if (delta > 0) summary.push(`${formatTokenTotal(delta)} tokens`);
-  }
+  // The server reports the full hydrated-context total, not this turn's
+  // contribution — show the delta against the session total before the
+  // turn ran (baseline 0 when unknown/first).
+  const delta = turnTokenDelta(usage, host.prevTokenTotal?.() ?? 0);
+  if (delta > 0) summary.push(`${formatTokenTotal(delta)} tokens`);
   return { kind: "status", lines: [summary.join(" · ")] };
 }
 
@@ -205,19 +180,12 @@ function pushHarnessResult(host: TurnHost, ev: ToolResultEvent): void {
  * (one `submit()`); the returned callbacks mutate the host's log and
  * request renders through it.
  */
-/** Append a `turn aborted` notice unless the log tail is identical
- *  (one Esc aborting a FIFO chain emits one turn.aborted per handle). */
-function appendAbortNotice(host: TurnHost, detail: string): void {
-  const fresh = noticeLine("notice", "turn aborted", detail);
-  const last = host.entries.at(-1);
-  const same =
-    last?.kind === "notice" &&
-    last.lines.length === fresh.length &&
-    last.lines.every((line, i) => stripAnsi(line) === stripAnsi(fresh[i] ?? ""));
-  if (!same) host.append("notice", fresh);
-}
 
 export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): TurnEvents {
+  // The abort-notice state machine (see `turnNotice.ts`): one Esc, one
+  // line — the bare terminal holds its entry; the totals-bearing terminal
+  // fills it in place. Per-turn state (one instance per handler set).
+  const abortNotice = new AbortNotice(host.entries, host.append);
   // Tool call id → its log entry, so results can annotate the call line.
   const pendingToolCalls = new Map<string, LogEntry>();
   // Tool calls announced during this turn (reset per presenter = per turn).
@@ -282,13 +250,11 @@ export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): Tur
       const trimmed = reason.replace(/^turn aborted\s*—?\s*/, "");
       // End-of-turn counts for an aborted turn (cut-point usage from the
       // server), mirroring the max_rounds notice's rich token breakdown.
-      const tokenParts = usageTokenParts(usage);
-      const detail =
-        tokenParts.length > 0 ? `${trimmed} · tokens: ${tokenParts.join(" · ")}` : trimmed;
       // One Esc can abort a FIFO chain (a wake head + the queued turn):
-      // each emits its own turn.aborted. Collapse consecutive identical
-      // abort notices — the second says nothing the first didn't.
-      appendAbortNotice(host, detail);
+      // each emits its own turn.aborted — the machine collapses the
+      // consecutive identical notices and lets the totals-bearing event
+      // fill the bare one in place (never a second line — yog#146).
+      abortNotice.append(withTokenDetail(trimmed, usage), usage !== undefined);
     },
 
     onRateLimited: (info) => {
@@ -318,17 +284,13 @@ export function createTurnEventHandlers(host: TurnHost, prose: ProseStream): Tur
       // turn finished; notices are reserved for terminations outside that path
       // (capped rounds), where the label is genuinely informative. A capped
       // turn keeps the rich token breakdown on the notice's detail line.
-      const tokenParts = usageTokenParts(usage);
+      // The dark-grey per-turn summary below is the happy-path signal that the
+      // turn finished; notices are reserved for terminations outside that path
+      // (capped rounds), where the label is genuinely informative. A capped
+      // turn keeps the rich token breakdown on the notice's detail line.
       if (stopReason === "max_rounds") {
         const detail = `reached the tool-round cap after ${Math.max(1, Math.round(durationMs / 1000))}s`;
-        host.append(
-          "notice",
-          noticeLine(
-            "notice",
-            "turn stopped",
-            tokenParts.length > 0 ? `${detail} · tokens: ${tokenParts.join(" · ")}` : detail,
-          ),
-        );
+        host.append("notice", noticeLine("notice", "turn stopped", withTokenDetail(detail, usage)));
       }
       // Per-turn summary line: runtime · tool calls · tokens (abbreviated).
       // The tool-call total is for THIS turn only — each presenter is created
