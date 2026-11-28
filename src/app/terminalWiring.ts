@@ -186,13 +186,10 @@ export function wireTerminal(
         .abortTurn()
         .then((result) => {
           // The cascade kills the wake turn AND its jobs (server-side).
-          // The turn.aborted frame lands on the WATCH stream; render the
-          // outcome immediately from the reply too — the stream path can
-          // lag (the watch re-arms after a close) and the user pressed
-          // Esc expecting feedback NOW.
-          if (result.requested) {
-            pushLines("notice", noticeLine("notice", "turn aborted"));
-          }
+          // The turn.aborted frame lands on the WATCH stream and renders
+          // the one abort notice there — the reply renders only the
+          // background-jobs count (the jobs part has no other log
+          // footprint until the next submit; the turn notice does).
           const abortedJobs = result.backgroundJobs;
           if (abortedJobs !== undefined) {
             pushLines("notice", noticeLine("notice", "background jobs", `aborted ${abortedJobs}`));

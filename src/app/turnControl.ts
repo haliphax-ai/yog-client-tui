@@ -123,35 +123,22 @@ export async function turnWithRecovery(
 /**
  * Abort the in-flight turn (Esc with no focused entry): send the
  * `turn.abort` message. The session stream frames the terminal
- * `turn.aborted` event, which settles `runTurn` and stops the spinner
+ * `turn.aborted` event, which settles `runTurn`, renders the ONE abort
+ * notice (reason + cut-point token totals), and stops the spinner
  * through the normal completion path — the abort call itself only fires
- * the request. A transport failure here is logged; the turn keeps
- * running either way.
+ * the request and renders nothing (yog#146: the reply's immediate
+ * `turn aborted` line duplicated the settled one; the settled line is
+ * the informative one). A transport failure here is logged; the turn
+ * keeps running either way.
  */
 export function abortActiveTurn(client: YogClient): void {
   if (!getState().busy || client.sessionId === undefined) return;
-  void client
-    .abortTurn()
-    .then((result) => {
-      // The reply names what WAS killed (captured server-side before the
-      // unwind): surface it — the turn-abort path otherwise has no log
-      // footprint until the settled turn carries its `turn.aborted` notice.
-      const call = result.activeToolCall;
-      pushLines(
-        "notice",
-        noticeLine(
-          "notice",
-          "turn aborted",
-          call === undefined ? undefined : `${call.name} ${call.id}`,
-        ),
-      );
-    })
-    .catch((err: unknown) => {
-      pushLines(
-        "error",
-        noticeLine("error", "abort failed", err instanceof Error ? err.message : String(err)),
-      );
-    });
+  void client.abortTurn().catch((err: unknown) => {
+    pushLines(
+      "error",
+      noticeLine("error", "abort failed", err instanceof Error ? err.message : String(err)),
+    );
+  });
 }
 
 /** Create the presenter for a new prompt, with usage tracking wired. */
