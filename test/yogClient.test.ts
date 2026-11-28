@@ -708,6 +708,51 @@ describe("YogClient.runTurn payload", () => {
     expect(outcome.aborted).toBe(true);
     expect(aborted).toEqual(["turn aborted by operator"]);
   });
+  it("a direct turn.aborted never enters recovery — no event re-fires (#146)", async () => {
+    // The abort terminal landed on the live stream (the normal Esc path).
+    // The settle must return from the direct branch WITHOUT calling
+    // turn.get — the replay would re-fire every callback (the aborted
+    // turn rendered twice: call rows, notices, prose all doubled).
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) => {
+        if (String(url).endsWith("/stream")) {
+          return sseResponse([
+            helloFrame(),
+            envFrame("turn.started", { turnId: "t1", model: "m" }),
+            envFrame("tool.call", { id: "c1", name: "bash", args: "{}" }),
+            envFrame("tool.result", { id: "c1", name: "bash", ok: true, result: {} }),
+            envFrame("turn.aborted", { reason: "turn aborted by operator" }),
+          ]);
+        }
+        if (String(url).endsWith("/messages")) {
+          return msgResponse("turn.get", {
+            turn: {
+              events: [
+                { type: "turn.started", data: { turnId: "t1", model: "m" } },
+                { type: "turn.aborted", data: { reason: "turn aborted by operator" } },
+              ],
+            },
+          });
+        }
+        return msgResponse("turn.start", { accepted: true }, 202);
+      }),
+    );
+    const client = new YogClient("http://test");
+    client.sessionId = "s1";
+    const fired: string[] = [];
+    const outcome = await client.runTurn("hello", "model-x", {
+      onStarted: () => fired.push("onStarted"),
+      onToolCall: () => fired.push("onToolCall"),
+      onToolResult: () => fired.push("onToolResult"),
+      onAborted: () => fired.push("onAborted"),
+    });
+    // Each callback fired exactly once from the live stream — the replay
+    // never ran (a second pass would double every count).
+    expect(fired).toEqual(["onStarted", "onToolCall", "onToolResult", "onAborted"]);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.aborted).toBe(true);
+  });
 
   it("reports the queued flag from the turn.start 202 (a wake turn is live)", async () => {
     vi.stubGlobal(
