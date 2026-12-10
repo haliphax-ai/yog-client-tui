@@ -135,11 +135,11 @@ const LOG_KEY_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
     run: (g) => g.scrollBy(g.pageRows()),
   },
   {
-    binding: newBinding(withKeys("\x1bOA", "\x1b[A"), withHelp("Up", "scroll up one line")),
+    binding: newBinding(withKeys("\x1bOA", "\x1b[A", "\x1b[1A", "\x1b[65u"), withHelp("Up", "scroll up one line")),
     run: (g) => g.scrollBy(-1),
   },
   {
-    binding: newBinding(withKeys("\x1bOB", "\x1b[B"), withHelp("Down", "scroll down one line")),
+    binding: newBinding(withKeys("\x1bOB", "\x1b[B", "\x1b[1B", "\x1b[66u"), withHelp("Down", "scroll down one line")),
     run: (g) => g.scrollBy(1),
   },
 ];
@@ -175,11 +175,11 @@ const INPUT_KEY_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
     run: (g) => g.toggleJobs(),
   },
   {
-    binding: newBinding(withKeys("\x1bOA", "\x1b[A"), withHelp("Up", "scroll up one line")),
+    binding: newBinding(withKeys("\x1bOA", "\x1b[A", "\x1b[1A", "\x1b[65u"), withHelp("Up", "scroll up one line")),
     run: (g) => g.scrollBy(-1),
   },
   {
-    binding: newBinding(withKeys("\x1bOB", "\x1b[B"), withHelp("Down", "scroll down one line")),
+    binding: newBinding(withKeys("\x1bOB", "\x1b[B", "\x1b[1B", "\x1b[66u"), withHelp("Down", "scroll down one line")),
     run: (g) => g.scrollBy(1),
   },
 ];
@@ -242,16 +242,17 @@ function ringWalk(chain: readonly Component[]): readonly Component[] {
  * (false = dropped).
  */
 export function routeKey(chain: readonly Component[], seq: string, globals: Globals): boolean {
+  // One canonicalization up front: lock-state bits stripped from the
+  // modifier parameter. Components (their internal set lookups) and the
+  // binding match below both see the same canonical form — a NumLock-
+  // latched terminal's `1;129A` becomes `1A`, matching the binding.
+  const canonical = canonicalSeq(seq);
   for (const component of ringWalk(chain)) {
-    if (component.handleKey(seq) === "handled") return true;
+    if (component.handleKey(canonical) === "handled") return true;
   }
   const bindings = topLevel === "log" ? LOG_KEY_BINDINGS : INPUT_KEY_BINDINGS;
-  // The canonical form strips kitty lock-state bits (caps/num): a
-  // NumLock-latched terminal sends Esc as `27;129u`, which must match the
-  // `27u` binding. Components canonicalize their own set lookups too.
-  const canon = canonicalSeq(seq);
   for (const { binding, run } of bindings) {
-    if (matches({ toString: () => canon }, binding)) {
+    if (matches({ toString: () => canonical }, binding)) {
       run(globals);
       return true;
     }

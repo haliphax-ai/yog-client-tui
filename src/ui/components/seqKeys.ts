@@ -206,7 +206,12 @@ export function canonicalSeq(seq: string): string {
   const mod = Number(params[1]);
   if (!Number.isFinite(mod) || mod < 65) return seq; // no lock bits set
   const masked = ((mod - 1) & ~LOCK_BITS) + 1;
-  if (masked === 1) {
+  // A trailing `;13~` tail is xterm modifyOtherKeys' CODEPOINT parameter
+  // (`27;<mod>;<cp>~`) — only the modifier is masked; dropping parameters
+  // there would corrupt the codepoint. The drop-to-parameterless rewrite
+  // is only valid for the two-parameter kitty form.
+  const modifyOtherKeys = params.length >= 3 && (match[2] as string) === "~";
+  if (masked === 1 && !modifyOtherKeys) {
     // Fully masked to "no modifiers": drop the parameter entirely so the
     // canonical form matches the modifier-less literal (Esc: `27;129u` →
     // `27u`, the exact string the router binds).

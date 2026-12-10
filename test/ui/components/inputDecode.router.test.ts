@@ -132,6 +132,27 @@ describe("live input byte path", () => {
     expect(calls).toEqual([]);
   });
 
+  it("lock-latched arrows scroll the log; lock-latched Shift+Enter newlines", () => {
+    const { decode, calls } = wire();
+    // Log ring: the numlocked arrow forms canonicalize to the bound forms.
+    decode("\x1b[1;129A");
+    expect(calls).toContain("scrollBy:-1");
+    decode("\x1b[65;129u");
+    expect(calls.filter((c) => c === "scrollBy:-1").length).toBe(2);
+    decode("\x1b[1;129B");
+    expect(calls).toContain("scrollBy:1");
+    // Input ring: numlocked Shift+Enter inserts a newline (never submits).
+    setTopLevel("input");
+    decode("hi");
+    decode("\x1b[13;130u");
+    expect(getState().input).toBe("hi\n");
+    expect(calls).not.toContain("submit");
+    // The xterm modifyOtherKeys form with the same lock state.
+    decode("\x1b[27;130;13~");
+    expect(getState().input).toBe("hi\n\n");
+    expect(calls).not.toContain("submit");
+  });
+
   it("NumLock-latched kitty encodings route (lock bits are state, not semantics)", () => {
     const { decode, calls } = wire();
     // The exact bytes from the live debug log: a terminal with the lock
