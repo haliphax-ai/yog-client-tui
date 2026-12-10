@@ -75,4 +75,57 @@ describe("createInputDecoder", () => {
     decode(PASTE_END);
     expect(events).toEqual(["paste:x"]);
   });
+
+  it("a bare ESC flushes as a char before the protocol answer (the Esc key)", () => {
+    const { events, handlers } = harness();
+    const decode = createInputDecoder(handlers);
+    // Legacy regime (no kitty answer yet): the bare ESC byte IS the Esc
+    // key — the cascade depends on it — so it flushes immediately and a
+    // split frame stays broken exactly as before the carry existed.
+    decode("\x1b");
+    expect(events).toEqual(["char:\x1b"]);
+  });
+
+  it("under the kitty answer, a split frame is reassembled", () => {
+    const { events, handlers } = harness();
+    const decode = createInputDecoder(handlers);
+    // main.ts queries the kitty keyboard protocol at startup; the
+    // response (`CSI ? flags u`) arms prefix holding. From then on the
+    // Esc key arrives as CSI 27u, so a bare/partial ESC prefix can only
+    // be a frame the terminal's single write(2) got split by the kernel
+    // across "data" events — hold and join it.
+    decode("\x1b[?1u");
+    decode("\x1b");
+    decode("[32;2u");
+    // (the query response itself is swallowed — it is never a key)
+    expect(events).toEqual(["seq:\x1b[32;2u"]);
+    // SS3 frames ride the same carry.
+    decode("\x1bO");
+    decode("A");
+    expect(events).toEqual(["seq:\x1b[32;2u", "seq:\x1bOA"]);
+  });
+
+  it("a split paste-end marker completes and never strands the decoder", () => {
+    const { events, handlers } = harness();
+    const decode = createInputDecoder(handlers);
+    // The end marker itself can land split across chunks (a big paste's
+    // tail write is as splittable as any key chord). Without holding the
+    // partial marker, the decoder stays in paste mode and silently
+    // buffers EVERY later key — Esc included — until the NEXT complete
+    // end marker: the whole UI reads as dead.
+    decode(`${PASTE_START}abc`);
+    decode("\x1b[201");
+    decode("~");
+    expect(events).toEqual(["paste:abc"]);
+    decode("\x1b[27u");
+    expect(events).toEqual(["paste:abc", "seq:\x1b[27u"]);
+  });
+
+  it("under the kitty answer, the Esc key is the CSI 27u sequence", () => {
+    const { events, handlers } = harness();
+    const decode = createInputDecoder(handlers);
+    decode("\x1b[?1u");
+    decode("\x1b[27u");
+    expect(events).toEqual(["seq:\x1b[27u"]);
+  });
 });
