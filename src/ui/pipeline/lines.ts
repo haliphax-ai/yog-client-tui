@@ -63,10 +63,13 @@ export function composeMainPane(
   if (drawerTopBlank && vp.length > 1) {
     const last = vp[vp.length - 1] as string;
     if (last.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").trim() === "") {
+      // Collapse, don't relocate: the donated separator is REMOVED (the
+      // pane runs one row short of the terminal budget; emit clears the
+      // freed top row with ESC[J). Relocating it above the viewport kept
+      // the pane height exact but left the SEAM doubled — the blank pair
+      // between the log's last row and the drawer read as two gaps, and
+      // the phantom top row made the first scroll press a visual no-op.
       vp.pop();
-      // The donated row stays in the pane as top pad (the content is
-      // bottom-aligned): the pane height is exact, the seam reads single.
-      vp.unshift("");
     }
   }
   return [...vp, ...drawerRows, inputRow, statusRow];

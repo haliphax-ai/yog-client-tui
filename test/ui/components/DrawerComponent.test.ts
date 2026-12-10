@@ -143,4 +143,14 @@ describe("DrawerComponent + registry", () => {
     expect(drawer.handleKey("\x1b[A")).toBe("unhandled");
     expect(drawer.handleChar("x")).toBe("unhandled");
   });
+
+  it("an all-blank child set collapses to the single gap row (no doubled seam)", () => {
+    registerDrawerChild(new class extends BaseComponent {
+      override render(): string[] {
+        return [""]; // the idle spinner's retained row (#145)
+      }
+    }());
+    const rows = new DrawerComponent().render({ cols: 40 });
+    expect(rows.length).toBe(1);
+  });
 });
