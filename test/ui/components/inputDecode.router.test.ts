@@ -145,6 +145,26 @@ describe("live input byte path", () => {
     expect(calls).toContain("jump:false");
   });
 
+  it("End as the CSI-1 letter-final form with lock bits jumps (live wire)", () => {
+    const { decode, calls } = wire();
+    setTopLevel("log");
+    // The operator's captured wire for End: ESC[1;129F (numlock + kitty
+    // letter-final) — canonicalizes to ESC[1F, which must be bound.
+    decode("\x1b[1;129F");
+    expect(calls).toContain("jump:false");
+    // its Home twin
+    decode("\x1b[1;129H");
+    expect(calls).toContain("jump:true");
+  });
+
+  it("shift+enter modifyOtherKeys with lock bits newlines (27;129;13~)", () => {
+    const { decode, calls } = wire();
+    decode("hi");
+    decode("\x1b[27;129;13~");
+    expect(getState().input).toBe("hi\n");
+    expect(calls).not.toContain("submit");
+  });
+
   it("lock-latched arrows scroll the log; lock-latched Shift+Enter newlines", () => {
     const { decode, calls } = wire();
     // Log ring: the numlocked arrow forms canonicalize to the bound forms.

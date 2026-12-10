@@ -73,6 +73,7 @@ const SHIFT_ENTER_SEQS: ReadonlySet<string> = new Set([
   "\x1b[27;2;13~",
   "\x1b[13;2~",
   "\x1b[13;2;13u", // kitty codepoint form with an explicit codepoint param
+  "\x1b[27;1;13~", // modifyOtherKeys with lock bits masked to none
 ]);
 
 /** Modifiers that turn Space into a real binding (everything but shift). */
