@@ -132,12 +132,16 @@ describe("live input byte path", () => {
     expect(calls).toEqual([]);
   });
 
-  it("lock-latched Home/End jump the log", () => {
+  it("lock-latched Home/End jump the log (letter-final and codepoint forms)", () => {
     const { decode, calls } = wire();
     setTopLevel("log");
-    decode("\x1b[1;129H"); // Home with the lock latched
+    decode("\x1b[1;129H"); // Home, letter final + lock
     expect(calls).toContain("jump:true");
-    decode("\x1b[4;129F"); // End with the lock latched
+    decode("\x1b[4;129F"); // End, letter final + lock
+    expect(calls).toContain("jump:false");
+    decode("\x1b[72;129u"); // Home, kitty codepoint + lock
+    expect(calls).toContain("jump:true");
+    decode("\x1b[70;129u"); // End, kitty codepoint + lock
     expect(calls).toContain("jump:false");
   });
 
