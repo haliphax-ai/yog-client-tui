@@ -56,20 +56,9 @@ export function composeMainPane(
   // shifting rows), so the LOG's separator donates its slot instead: trim
   // one trailing viewport blank when the drawer's first row is blank. The
   // seam then reads as a single gap in both states.
-  // The seam rule, unconditional: the log's trailing separator blank is
-  // CONSUMED whenever the drawer block exists — the drawer's input-side
-  // gap row is the single seam blank in both busy states (idle: gap;
-  // busy: gap beneath the spinner). Conditional donations made the pane
-  // height flip at the busy edge (the status bar bounced), and
-  // relocating the blank above the viewport made the first scroll press
-  // a visual no-op. The donated row's slot is refunded to the viewport
-  // budget (drawerGap in main.ts returns drawerRows - 1), so the pane
-  // height stays terminal-exact; content is bottom-aligned, so the freed
-  // row pads above. No donation when the viewport is a single row (it
-  // would empty the log window entirely).
-  const vp =
-    drawerRows.length > 0 && viewportRows.length > 1
-      ? viewportRows.slice(0, -1)
-      : [...viewportRows];
-  return [...vp, ...drawerRows, inputRow, statusRow];
+  // The caller owns the seam: it decides whether the viewport's trailing
+  // separator was donated (consumed) based on the drawer's first row, and
+  // hands us the already-donated viewport rows. Plain concatenation here —
+  // no slicing, no blanking, no row donation.
+  return [...viewportRows, ...drawerRows, inputRow, statusRow];
 }

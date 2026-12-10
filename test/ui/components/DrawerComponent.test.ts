@@ -144,16 +144,18 @@ describe("DrawerComponent + registry", () => {
     expect(drawer.handleChar("x")).toBe("unhandled");
   });
 
-  it("an all-blank child set keeps drawer parity (retained slot + gap)", () => {
+  it("an all-blank child set collapses to the single gap row", () => {
     registerDrawerChild(new class extends BaseComponent {
       override render(): string[] {
         return [""]; // the idle spinner's retained row (#145)
       }
     }());
     const rows = new DrawerComponent().render({ cols: 40 });
-    // 2 rows in BOTH busy states (retained blank / spinner + the input-side
-    // gap) — the busy edge shifts no layout, and the seam is owned by
-    // composeMainPane's unconditional separator donation.
-    expect(rows.length).toBe(2);
+    // All-blank content: the retained blank would stack with the gap and
+    // the log's separator into a multi-blank seam. One row — the gap — in
+    // the idle state; the busy spinner occupies the retained slot and the
+    // gap returns beneath it. Height parity across the edge is carried by
+    // the viewport budget's seam refund (terminalWiring).
+    expect(rows.length).toBe(1);
   });
 });

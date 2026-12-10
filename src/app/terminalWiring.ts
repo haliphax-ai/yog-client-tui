@@ -117,22 +117,32 @@ export function wireTerminal(
    *  drawer's top padding is that gap when the drawer is visible (one row),
    *  and the composition's own blank row is the gap when it is collapsed
    *  (zero — the blank reuses or replaces a viewport row in place). */
-  /** Rows available to the log viewport in the current terminal layout.
-   *  The +1 is the seam refund: composeMainPane always consumes the log's
-   *  trailing separator as the drawer's seam gap, so the viewport renders
-   *  one row more than the raw remainder and donates it back — the pane
-   *  stays terminal-exact in BOTH drawer states (idle 1-row gap-only
-   *  drawer, busy spinner + gap), which the old conditional donation
-   *  flipped (the status bar bounced one row at every busy edge). */
-  const viewportRows = (): number =>
+  /**
+   * The seam donation is per-frame: when the drawer's first row is BLANK
+   * (idle — the gap row), the log's trailing separator would stack with
+   * it, so the separator is donated (consumed) and the viewport budget
+   * gains a refund row. When the drawer's first row is CONTENT (busy —
+   * the spinner), the separator itself is the seam blank above the
+   * spinner and no donation happens. Both branches compose
+   * terminal-exact: 24 rows idle and busy, no status-bar bounce.
+   */
+  const drawerSeamDonated = (drawerRows: readonly string[]): boolean =>
+    drawerRows.length > 0 &&
+    (drawerRows[0] as string).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").trim() === "";
+
+  /** Rows available to the log viewport in the current terminal layout. */
+  const viewportRows = (donated: boolean): number =>
     Math.max(
       1,
       (process.stdout.rows ?? 24) -
         input.measure(termCols()) -
         drawer.measure(termCols()) -
         status.measure(termCols()) +
-        1,
+        (donated ? 1 : 0),
     );
+
+  let drawerRowsCache: string[] | undefined;
+  let seamDonated = false;
 
   /** Run one frame through the staged render pipeline. */
   const draw = (): void => {
@@ -140,20 +150,19 @@ export function wireTerminal(
     runPipeline({
       width: cols,
       setMetrics: () => {
-        // The log gets the remainder after the input bar (which grows by
-        // one row when the slash-command autocomplete menu is open), the
-        // drawer (zero rows when fully collapsed), and the status line —
-        // plus the row the composition consumes for the log gap when the
-        // drawer is visible (its top padding is that gap).
-        viewport.setViewportRows(viewportRows());
+        // Drawer rows decide the seam BEFORE the viewport renders: the
+        // donation (and its budget refund) is a per-frame fact.
+        const drawerRows = drawer.render({ cols });
+        drawerRowsCache = drawerRows;
+        seamDonated = drawerSeamDonated(drawerRows);
+        viewport.setViewportRows(viewportRows(seamDonated));
       },
-      paint: () =>
-        composeMainPane(
-          viewport.render({ cols }),
-          drawer.render({ cols }),
-          input.render({ cols }),
-          status.render({ cols }),
-        ),
+      paint: () => {
+        const drawerRows = drawerRowsCache ?? drawer.render({ cols });
+        const vpRows = viewport.render({ cols });
+        const body = drawerSeamDonated(drawerRows) ? vpRows.slice(0, -1) : vpRows;
+        return composeMainPane(body, drawerRows, input.render({ cols }), status.render({ cols }));
+      },
       emit: writeFrame,
     });
   };
@@ -169,8 +178,8 @@ export function wireTerminal(
     quit: () => hooks.quit(0),
     focusNext: () => viewport.cycleFocus(1),
     focusPrev: () => viewport.cycleFocus(-1),
-    scrollBy: (delta) => viewport.scrollBy(delta, viewportRows()),
-    jump: (top) => viewport.jump(top, viewportRows()),
+    scrollBy: (delta) => viewport.scrollBy(delta, viewportRows(seamDonated)),
+    jump: (top) => viewport.jump(top, viewportRows(seamDonated)),
     submit: hooks.submit,
     abortTurn: hooks.abortTurn,
     // The Esc cascade's drawer arm: the drawer registry walks its
