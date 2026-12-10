@@ -58,6 +58,8 @@ export interface Globals {
   jump(top: boolean): void;
   /** Enter with no focused entry: submit the input. */
   submit(): void;
+  /** Shift+Enter (bare-LF wire form): insert a newline in the input. */
+  shiftEnter(): void;
   /**
    * Esc cascade, in order (the router stops at the first that fires):
    *   1. `dismissEsc` — a drawer item that listens for Esc (the jobs
@@ -119,11 +121,17 @@ const LOG_KEY_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
     run: (g) => g.jump(false),
   },
   {
-    binding: newBinding(withKeys("\x1b[H", "\x1b[1~", "\x1bOH", "\x1b[1H", "\x1b[72u"), withHelp("Home", "jump to top")),
+    binding: newBinding(
+      withKeys("\x1b[H", "\x1b[1~", "\x1bOH", "\x1b[1H", "\x1b[72u"),
+      withHelp("Home", "jump to top"),
+    ),
     run: (g) => g.jump(true),
   },
   {
-    binding: newBinding(withKeys("\x1b[F", "\x1b[4~", "\x1bOF", "\x1b[4F", "\x1b[70u", "\x1b[1F"), withHelp("End", "jump to bottom")),
+    binding: newBinding(
+      withKeys("\x1b[F", "\x1b[4~", "\x1bOF", "\x1b[4F", "\x1b[70u", "\x1b[1F"),
+      withHelp("End", "jump to bottom"),
+    ),
     run: (g) => g.jump(false),
   },
   {
@@ -135,11 +143,17 @@ const LOG_KEY_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
     run: (g) => g.scrollBy(g.pageRows()),
   },
   {
-    binding: newBinding(withKeys("\x1bOA", "\x1b[A", "\x1b[1A", "\x1b[65u"), withHelp("Up", "scroll up one line")),
+    binding: newBinding(
+      withKeys("\x1bOA", "\x1b[A", "\x1b[1A", "\x1b[65u"),
+      withHelp("Up", "scroll up one line"),
+    ),
     run: (g) => g.scrollBy(-1),
   },
   {
-    binding: newBinding(withKeys("\x1bOB", "\x1b[B", "\x1b[1B", "\x1b[66u"), withHelp("Down", "scroll down one line")),
+    binding: newBinding(
+      withKeys("\x1bOB", "\x1b[B", "\x1b[1B", "\x1b[66u"),
+      withHelp("Down", "scroll down one line"),
+    ),
     run: (g) => g.scrollBy(1),
   },
 ];
@@ -175,11 +189,17 @@ const INPUT_KEY_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
     run: (g) => g.toggleJobs(),
   },
   {
-    binding: newBinding(withKeys("\x1bOA", "\x1b[A", "\x1b[1A", "\x1b[65u"), withHelp("Up", "scroll up one line")),
+    binding: newBinding(
+      withKeys("\x1bOA", "\x1b[A", "\x1b[1A", "\x1b[65u"),
+      withHelp("Up", "scroll up one line"),
+    ),
     run: (g) => g.scrollBy(-1),
   },
   {
-    binding: newBinding(withKeys("\x1bOB", "\x1b[B", "\x1b[1B", "\x1b[66u"), withHelp("Down", "scroll down one line")),
+    binding: newBinding(
+      withKeys("\x1bOB", "\x1b[B", "\x1b[1B", "\x1b[66u"),
+      withHelp("Down", "scroll down one line"),
+    ),
     run: (g) => g.scrollBy(1),
   },
 ];
@@ -201,8 +221,16 @@ const LOG_CHAR_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
  */
 const INPUT_CHAR_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
   {
-    binding: newBinding(withKeys("\r", "\n"), withHelp("Enter", "send input")),
+    binding: newBinding(withKeys("\r"), withHelp("Enter", "send input")),
     run: (g) => g.submit(),
+  },
+  {
+    // LF: Shift+Enter on terminals that report it as a bare newline
+    // (kitty flag 1 leaves Enter unambiguous; the shift lands as LF in
+    // some senders). Newline in the input — the same as the CSI 13;2u
+    // path, fed through the component below.
+    binding: newBinding(withKeys("\n"), withHelp("Shift+Enter", "insert newline")),
+    run: (g) => g.shiftEnter(),
   },
   {
     binding: newBinding(

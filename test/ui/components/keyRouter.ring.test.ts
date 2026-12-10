@@ -48,6 +48,7 @@ function spyGlobals() {
     focusPrev: () => calls.push("focusPrev"),
     scrollBy: (d) => calls.push(`scrollBy:${d}`),
     jump: (t) => calls.push(`jump:${t}`),
+    shiftEnter: () => calls.push("shiftEnter"),
     submit: () => calls.push("submit"),
     abortTurn: () => calls.push("abortTurn"),
     dismissEsc: () => false,

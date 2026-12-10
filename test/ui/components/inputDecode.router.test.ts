@@ -32,6 +32,7 @@ function wire() {
     focusPrev: () => calls.push("focusPrev"),
     scrollBy: (delta) => calls.push(`scrollBy:${delta}`),
     jump: (top) => calls.push(`jump:${top}`),
+    shiftEnter: () => calls.push("shiftEnter"),
     submit: () => calls.push("submit"),
     abortTurn: () => calls.push("abortTurn"),
     dismissEsc: () => false,

@@ -58,6 +58,7 @@ function globalsSpy(rows = 24): { globals: Globals; calls: string[] } {
     scrollBy: (delta) => calls.push(`scrollBy:${delta}`),
     jump: (top) => calls.push(`jump:${top}`),
     submit: () => calls.push("submit"),
+    shiftEnter: () => calls.push("shiftEnter"),
     abortTurn: () => calls.push("abortTurn"),
     dismissEsc: () => false,
     abortBackgroundJobs: () => calls.push("abortBackgroundJobs"),
@@ -336,13 +337,5 @@ describe("Ctrl+J on the input ring (kitty CSI-u)", () => {
     const { globals, calls } = globalsSpy();
     expect(routeKey([], "\x1b[27u", globals)).toBe(true);
     expect(calls).toEqual(["abortBackgroundJobs"]);
-  });
-
-  it("keeps plain Enter on submit (the legacy encoding must not collide)", () => {
-    const { globals, calls } = globalsSpy();
-    expect(routeChar([], "\r", globals)).toBe(true);
-    expect(calls).toEqual(["submit"]);
-    expect(routeChar([], "\n", globals)).toBe(true);
-    expect(calls).toEqual(["submit", "submit"]);
   });
 });

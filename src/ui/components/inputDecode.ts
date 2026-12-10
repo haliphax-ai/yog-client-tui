@@ -119,6 +119,35 @@ function consumeChar(pb: PasteBuffer, handlers: InputHandlers, ch: string): void
 }
 
 /**
+ * Join a held pending prefix with the next chunk. A held bare ESC joins
+ * only a frame continuation ("[" / "O"); anything else is an orphan
+ * (under the protocol the Esc key is CSI 27u, so a bare byte followed by
+ * a non-frame head is a broken write — the byte is DROPPED, never flushed
+ * as a char: emitting it would fire the Esc cascade on a split
+ * alt-chord). Longer prefixes always join: CSI/SS3 continuation bytes
+ * only ever extend the frame.
+ */
+function joinPending(pending: string, chunk: string): string {
+  const joins = pending !== "\x1b" || chunk.startsWith("[") || chunk.startsWith("O");
+  return joins ? pending + chunk : chunk;
+}
+
+/**
+ * True when `rest` is a partial escape frame the current chunk cannot
+ * complete — hold it for the next chunk. Only under the kitty protocol is
+ * this unambiguous for bare/partial ESC (the Esc key arrives as CSI 27u
+ * there, never the byte); inside a paste it is unambiguous regardless
+ * (framing bytes cannot be keypresses — a stranded paste swallows every
+ * later key, which reads as a dead UI).
+ */
+function holdsPartialFrame(pb: PasteBuffer, rest: string): boolean {
+  if (!rest.startsWith("\x1b") || rest.length >= 32) return false;
+  if (pb.pasting) return true;
+  if (!pb.kitty) return false;
+  return rest.length === 1 || matchSequence(rest) === null;
+}
+
+/**
  * A streaming decoder for stdin chunks. Paste framing state (in-paste flag,
  * buffer) persists across chunks so a paste split over several `data` events
  * is still reassembled correctly.
@@ -128,14 +157,7 @@ export function createInputDecoder(handlers: InputHandlers): (chunk: string) => 
   return (chunk: string): void => {
     let data = chunk;
     if (pb.pending !== "") {
-      // A held bare ESC joins only a frame continuation ([ / O); anything
-      // else is an orphan (under the protocol the Esc key is CSI 27u, so
-      // a bare byte followed by a non-frame head is a broken write — the
-      // byte is DROPPED, never flushed as a char: emitting it would fire
-      // the Esc cascade on a split alt-chord). Longer prefixes always
-      // join: CSI/SS3 continuation bytes only ever extend the frame.
-      const joins = pb.pending !== "\x1b" || chunk.startsWith("[") || chunk.startsWith("O");
-      data = joins ? pb.pending + chunk : chunk;
+      data = joinPending(pb.pending, chunk);
       pb.pending = "";
     }
     let i = 0;
@@ -147,26 +169,7 @@ export function createInputDecoder(handlers: InputHandlers): (chunk: string) => 
         i += seq.length;
         continue;
       }
-      // Hold a partial escape frame for the next chunk. Only under the
-      // kitty protocol is this unambiguous: the Esc key arrives as CSI
-      // 27u there, so a bare (or otherwise incomplete) ESC prefix can
-      // never be a keypress of its own. Without the protocol answer the
-      // byte stream is legacy — the bare ESC byte IS the Esc key (the
-      // cascade depends on it) and flushing stays immediate, exactly as
-      // before this carry existed.
-      // An incomplete paste-end marker inside a paste holds regardless of
-      // the kitty gate: the framing bytes cannot be keypresses, so holding
-      // is unambiguous even in the legacy regime — and a stranded paste
-      // swallows EVERY subsequent key (Esc included) into paste content
-      // until the next complete end marker, which reads as "the whole UI
-      // is dead" (the Esc-did-nothing report).
-      if (
-        (pb.pasting || pb.kitty) &&
-        rest.startsWith("\x1b") &&
-        rest.length < 32 &&
-        (rest.length === 1 ||
-          (matchSequence(rest) === null && matchSequence("\x1b" + rest[1]) === null))
-      ) {
+      if (holdsPartialFrame(pb, rest)) {
         pb.pending = rest;
         return;
       }

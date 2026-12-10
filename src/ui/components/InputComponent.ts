@@ -347,6 +347,13 @@ export class InputComponent extends BaseComponent {
     this.commitEdit();
   }
 
+  /** Shift+Enter via the bare-LF wire form (keyRouter): insert a newline
+   *  — identical to the CSI 13;2u path's effect. */
+  shiftEnter(): void {
+    this.feed({ code: KeyCode.Enter, mod: KeyMod.Shift });
+    this.commitEdit();
+  }
+
   /** Clear the input (used after submit / slash commands). */
   reset(): void {
     this.textarea.reset();

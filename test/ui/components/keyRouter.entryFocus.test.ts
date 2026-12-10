@@ -40,6 +40,7 @@ function entryFocusGlobals(viewport: ChatViewport): Globals {
     focusPrev: () => viewport.cycleFocus(-1),
     scrollBy: (delta) => viewport.scrollBy(delta, 24),
     jump: (top) => viewport.jump(top, 24),
+    shiftEnter: () => undefined,
     submit: () => undefined,
     abortTurn: () => undefined,
     dismissEsc: () => false,

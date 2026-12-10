@@ -157,19 +157,21 @@ function modOf(params: readonly number[]): KeyMod {
 function printableCodePoint(params: readonly number[], final: string): number | undefined {
   if (final !== "u") return undefined;
   const [cp, modByte] = params;
-  // Shift-only keys surface (the input layer's demotion types them).
-  // Every other modifier stays with its owner: ctrl+letter keeps its C0
-  // bridging (and ctrl+j its router binding), alt/meta combos are
-  // unclaimed — surfacing them here would have the textarea swallow
-  // keys the ring's globals bind. The lock bits are keyboard STATE, not
-  // key semantics: mask them before the shift-only test (a NumLock-
-  // latched terminal sends shift keys with modByte 130, not 2).
-  if (modByte === undefined || ((modByte - 1) & ~LOCK_BITS) !== 1) return undefined;
-  if (cp === undefined) return undefined;
+  if (cp === undefined || !isShiftOnlyByte(modByte)) return undefined;
   // Arrow/Home/End finals in their UPPERASCII kitty form (A=65..H=72).
   if (cp >= 65 && cp <= 72) return cp + 128;
   if (cp < 32 || cp > 126 || cp === 127) return undefined;
   return cp;
+}
+
+/** True when the CSI-u modifier byte carries shift and nothing else —
+ *  lock bits (caps/num) are keyboard STATE, not key semantics, and are
+ *  masked first (a NumLock-latched terminal sends shift keys with
+ *  modByte 130, not 2). */
+function isShiftOnlyByte(modByte: number | undefined): boolean {
+  return modByte !== undefined && (modByte - 1) & ~LOCK_BITS
+    ? ((modByte - 1) & ~LOCK_BITS) === 1
+    : false;
 }
 
 /**
@@ -198,27 +200,45 @@ function csiULetter(params: readonly number[]): SeqKey | undefined {
  * non-CSI input is returned as-is.
  */
 export function canonicalSeq(seq: string): string {
-  if (!seq.startsWith("\x1b[")) return seq;
+  const parsed = parseCanonicalParts(seq);
+  if (parsed === undefined) return seq;
+  return rebuildCanonical(parsed, seq);
+}
+
+/** The canonical-decode inputs: params + final byte, or undefined when
+ *  `seq` is not a modifier-parameterized CSI sequence. */
+function parseCanonicalParts(seq: string): { params: string[]; final: string } | undefined {
+  if (!seq.startsWith("\x1b[")) return undefined;
   const match = /^([\d;]*)([A-Za-z~])$/.exec(seq.slice(2));
-  if (match === null) return seq;
+  if (match === null) return undefined;
   const params = (match[1] as string) === "" ? [] : (match[1] as string).split(";");
-  if (params.length < 2) return seq;
-  const mod = Number(params[1]);
-  if (!Number.isFinite(mod) || mod < 65) return seq; // no lock bits set
-  const masked = ((mod - 1) & ~LOCK_BITS) + 1;
+  if (params.length < 2) return undefined;
+  return { params, final: match[2] as string };
+}
+
+/** The masked modifier value with lock bits stripped (1 = none). */
+function maskedMod(wire: number): number {
+  return ((wire - 1) & ~LOCK_BITS) + 1;
+}
+
+/** Rebuild the canonical sequence from parsed parts + the original. */
+function rebuildCanonical(parts: { params: string[]; final: string }, original: string): string {
+  const mod = Number(parts.params[1]);
+  if (!Number.isFinite(mod) || mod < 65) return original; // no lock bits set
+  const masked = maskedMod(mod);
   // A trailing `;13~` tail is xterm modifyOtherKeys' CODEPOINT parameter
   // (`27;<mod>;<cp>~`) — only the modifier is masked; dropping parameters
   // there would corrupt the codepoint. The drop-to-parameterless rewrite
   // is only valid for the two-parameter kitty form.
-  const modifyOtherKeys = params.length >= 3 && (match[2] as string) === "~";
+  const modifyOtherKeys = parts.params.length >= 3 && parts.final === "~";
   if (masked === 1 && !modifyOtherKeys) {
     // Fully masked to "no modifiers": drop the parameter entirely so the
     // canonical form matches the modifier-less literal (Esc: `27;129u` →
     // `27u`, the exact string the router binds).
-    return `\x1b[${params[0] as string}${match[2] as string}`;
+    return `\x1b[${parts.params[0] as string}${parts.final}`;
   }
-  params[1] = String(masked);
-  return `\x1b[${params.join(";")}${match[2] as string}`;
+  parts.params[1] = String(masked);
+  return `\x1b[${parts.params.join(";")}${parts.final}`;
 }
 
 export { type SeqKey, parseSeqKey, LEGACY_SEQ_KEYS };

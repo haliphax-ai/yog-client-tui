@@ -181,6 +181,7 @@ export function wireTerminal(
     scrollBy: (delta) => viewport.scrollBy(delta, viewportRows(seamDonated)),
     jump: (top) => viewport.jump(top, viewportRows(seamDonated)),
     submit: hooks.submit,
+    shiftEnter: () => input.shiftEnter(),
     abortTurn: hooks.abortTurn,
     // The Esc cascade's drawer arm: the drawer registry walks its
     // children newest-first; the first child that closes something (the
