@@ -56,9 +56,13 @@ export class DrawerComponent extends BaseComponent {
       }
       lastHadRows = childRows.length > 0;
     }
-    if (rows.length === 0) {
-      // Fully empty: the drawer is its single log|drawer gap line (styled
-      // like any other row — full-width backing).
+    // All-blank content (the idle spinner's retained row, #145): the
+    // retained blank and the input-side gap would stack with the log's
+    // separator into a multi-blank seam. The retained row IS the gap in
+    // this state — collapse to a single blank line. The busy edge stays
+    // row-stable: the spinner then occupies exactly the slot the retained
+    // blank held, and the gap row returns beneath it.
+    if (rows.every((row) => row.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").trim() === "")) {
       return ST.drawer.width(cols).render("").split("\n");
     }
     // The gap on the INPUT side: one blank row after the block (the log's
