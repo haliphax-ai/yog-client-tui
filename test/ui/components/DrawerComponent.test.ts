@@ -144,13 +144,16 @@ describe("DrawerComponent + registry", () => {
     expect(drawer.handleChar("x")).toBe("unhandled");
   });
 
-  it("an all-blank child set collapses to the single gap row (no doubled seam)", () => {
+  it("an all-blank child set keeps drawer parity (retained slot + gap)", () => {
     registerDrawerChild(new class extends BaseComponent {
       override render(): string[] {
         return [""]; // the idle spinner's retained row (#145)
       }
     }());
     const rows = new DrawerComponent().render({ cols: 40 });
-    expect(rows.length).toBe(1);
+    // 2 rows in BOTH busy states (retained blank / spinner + the input-side
+    // gap) — the busy edge shifts no layout, and the seam is owned by
+    // composeMainPane's unconditional separator donation.
+    expect(rows.length).toBe(2);
   });
 });

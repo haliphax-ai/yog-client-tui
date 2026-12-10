@@ -132,6 +132,15 @@ describe("live input byte path", () => {
     expect(calls).toEqual([]);
   });
 
+  it("lock-latched Home/End jump the log", () => {
+    const { decode, calls } = wire();
+    setTopLevel("log");
+    decode("\x1b[1;129H"); // Home with the lock latched
+    expect(calls).toContain("jump:true");
+    decode("\x1b[4;129F"); // End with the lock latched
+    expect(calls).toContain("jump:false");
+  });
+
   it("lock-latched arrows scroll the log; lock-latched Shift+Enter newlines", () => {
     const { decode, calls } = wire();
     // Log ring: the numlocked arrow forms canonicalize to the bound forms.

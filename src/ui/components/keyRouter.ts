@@ -119,11 +119,11 @@ const LOG_KEY_BINDINGS: { binding: Binding; run: (g: Globals) => void }[] = [
     run: (g) => g.jump(false),
   },
   {
-    binding: newBinding(withKeys("\x1b[H", "\x1b[1~", "\x1bOH"), withHelp("Home", "jump to top")),
+    binding: newBinding(withKeys("\x1b[H", "\x1b[1~", "\x1bOH", "\x1b[1H"), withHelp("Home", "jump to top")),
     run: (g) => g.jump(true),
   },
   {
-    binding: newBinding(withKeys("\x1b[F", "\x1b[4~", "\x1bOF"), withHelp("End", "jump to bottom")),
+    binding: newBinding(withKeys("\x1b[F", "\x1b[4~", "\x1bOF", "\x1b[4F"), withHelp("End", "jump to bottom")),
     run: (g) => g.jump(false),
   },
   {

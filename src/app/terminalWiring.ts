@@ -117,9 +117,13 @@ export function wireTerminal(
    *  drawer's top padding is that gap when the drawer is visible (one row),
    *  and the composition's own blank row is the gap when it is collapsed
    *  (zero — the blank reuses or replaces a viewport row in place). */
-  const drawerGap = (_cols: number): number => 0; // exact accounting: the drawer pad IS the gap
-
-  /** Rows available to the log viewport in the current terminal layout. */
+  /** Rows available to the log viewport in the current terminal layout.
+   *  The +1 is the seam refund: composeMainPane always consumes the log's
+   *  trailing separator as the drawer's seam gap, so the viewport renders
+   *  one row more than the raw remainder and donates it back — the pane
+   *  stays terminal-exact in BOTH drawer states (idle 1-row gap-only
+   *  drawer, busy spinner + gap), which the old conditional donation
+   *  flipped (the status bar bounced one row at every busy edge). */
   const viewportRows = (): number =>
     Math.max(
       1,
@@ -127,7 +131,7 @@ export function wireTerminal(
         input.measure(termCols()) -
         drawer.measure(termCols()) -
         status.measure(termCols()) +
-        drawerGap(termCols()),
+        1,
     );
 
   /** Run one frame through the staged render pipeline. */
