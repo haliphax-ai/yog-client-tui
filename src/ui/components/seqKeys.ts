@@ -44,10 +44,18 @@ const LEGACY_SEQ_KEYS: Readonly<Record<string, SeqKey>> = {
   "\x1bB": { code: 66, mod: KeyMod.Alt | KeyMod.Shift }, // alt+shift+b
 };
 
-/** Modifier bits for a CSI parameter byte (xterm encoding: value-1 is a
- *  shift+alt+ctrl bitmask; 0/absent means no modifiers). */
+/**
+ * Modifier bits for a CSI parameter byte. The wire value is 1 + a bitmask;
+ * kitty's full alphabet extends past xterm's shift+alt+ctrl with
+ * super/hyper/meta and — critically — the LOCK states (caps 64, num 128),
+ * which report keyboard STATE, not key semantics. A terminal with NumLock
+ * latched sends Shift+Up as `ESC[1;130A` (1 + 128 + 1) and plain Esc as
+ * `ESC[27;129u` (1 + 128): byte-identical keys with a dead modifier byte.
+ * The lock bits are stripped BEFORE matching, everywhere.
+ */
+const LOCK_BITS = 0b1100_0000; // caps_lock | num_lock
 function modFor(param: number): number {
-  const bits = param - 1;
+  const bits = (param - 1) & ~LOCK_BITS;
   if (bits < 0 || bits > 7) return KeyMod.None;
   return (
     ((bits & 1) !== 0 ? KeyMod.Shift : KeyMod.None) |
@@ -153,8 +161,10 @@ function printableCodePoint(params: readonly number[], final: string): number | 
   // Every other modifier stays with its owner: ctrl+letter keeps its C0
   // bridging (and ctrl+j its router binding), alt/meta combos are
   // unclaimed — surfacing them here would have the textarea swallow
-  // keys the ring's globals bind.
-  if (modByte !== 2) return undefined;
+  // keys the ring's globals bind. The lock bits are keyboard STATE, not
+  // key semantics: mask them before the shift-only test (a NumLock-
+  // latched terminal sends shift keys with modByte 130, not 2).
+  if (modByte === undefined || ((modByte - 1) & ~LOCK_BITS) !== 1) return undefined;
   if (cp === undefined) return undefined;
   // Arrow/Home/End finals in their UPPERASCII kitty form (A=65..H=72).
   if (cp >= 65 && cp <= 72) return cp + 128;
@@ -172,8 +182,38 @@ function printableCodePoint(params: readonly number[], final: string): number | 
  */
 function csiULetter(params: readonly number[]): SeqKey | undefined {
   const [cp, modByte] = params;
-  if (modByte !== 5) return undefined; // ctrl alone
+  // ctrl alone (lock-state masked — a num_lock-latched terminal sends
+  // ctrl as modByte 133, not 5).
+  if (modByte === undefined || ((modByte - 1) & ~LOCK_BITS) !== 4) return undefined;
   if (cp === undefined || cp < 97 || cp > 122 || cp === 106) return undefined;
   return { code: cp - 96, mod: KeyMod.Ctrl };
 }
+/**
+ * The canonical form of an escape sequence: the modifier parameter byte
+ * with the kitty lock-state bits (caps 64, num 128) stripped. All literal
+ * sequence sets match against the CANONICAL form — a NumLock-latched
+ * terminal sends Shift+Up as `ESC[1;130A` and Esc as `ESC[27;129u`, which
+ * are byte-identical keys to `ESC[1;2A` / `ESC[27u` once the lock state is
+ * masked. Sequences without a modifier parameter pass through untouched;
+ * non-CSI input is returned as-is.
+ */
+export function canonicalSeq(seq: string): string {
+  if (!seq.startsWith("\x1b[")) return seq;
+  const match = /^([\d;]*)([A-Za-z~])$/.exec(seq.slice(2));
+  if (match === null) return seq;
+  const params = (match[1] as string) === "" ? [] : (match[1] as string).split(";");
+  if (params.length < 2) return seq;
+  const mod = Number(params[1]);
+  if (!Number.isFinite(mod) || mod < 65) return seq; // no lock bits set
+  const masked = ((mod - 1) & ~LOCK_BITS) + 1;
+  if (masked === 1) {
+    // Fully masked to "no modifiers": drop the parameter entirely so the
+    // canonical form matches the modifier-less literal (Esc: `27;129u` →
+    // `27u`, the exact string the router binds).
+    return `\x1b[${params[0] as string}${match[2] as string}`;
+  }
+  params[1] = String(masked);
+  return `\x1b[${params.join(";")}${match[2] as string}`;
+}
+
 export { type SeqKey, parseSeqKey, LEGACY_SEQ_KEYS };

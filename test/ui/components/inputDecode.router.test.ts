@@ -132,6 +132,22 @@ describe("live input byte path", () => {
     expect(calls).toEqual([]);
   });
 
+  it("NumLock-latched kitty encodings route (lock bits are state, not semantics)", () => {
+    const { decode, calls } = wire();
+    // The exact bytes from the live debug log: a terminal with the lock
+    // latched sends Shift+Up as `1;130A` (1+128+1) and Esc as `27;129u`
+    // (1+128) — byte-identical keys to the lock-free forms once masked.
+    decode("\x1b[1;130A");
+    expect(getTopLevel()).toBe("log");
+    setTopLevel("input");
+    decode("\x1b[27;129u");
+    expect(getState().input).toBe(""); // consumed, not typed
+    // Shift+Space with the same lock state types the space.
+    decode("hi");
+    decode("\x1b[32;130u");
+    expect(getState().input).toBe("hi "); // shift+space types through the lock bits
+  });
+
   it("a split paste-end marker never strands Esc (the dead-UI bug)", () => {
     const { decode, calls } = wire();
     decode("hi");
