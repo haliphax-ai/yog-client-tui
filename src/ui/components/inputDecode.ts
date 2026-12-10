@@ -154,8 +154,14 @@ export function createInputDecoder(handlers: InputHandlers): (chunk: string) => 
       // byte stream is legacy — the bare ESC byte IS the Esc key (the
       // cascade depends on it) and flushing stays immediate, exactly as
       // before this carry existed.
+      // An incomplete paste-end marker inside a paste holds regardless of
+      // the kitty gate: the framing bytes cannot be keypresses, so holding
+      // is unambiguous even in the legacy regime — and a stranded paste
+      // swallows EVERY subsequent key (Esc included) into paste content
+      // until the next complete end marker, which reads as "the whole UI
+      // is dead" (the Esc-did-nothing report).
       if (
-        pb.kitty &&
+        (pb.pasting || pb.kitty) &&
         rest.startsWith("\x1b") &&
         rest.length < 32 &&
         (rest.length === 1 ||

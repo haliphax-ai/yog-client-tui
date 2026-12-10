@@ -132,6 +132,17 @@ describe("live input byte path", () => {
     expect(calls).toEqual([]);
   });
 
+  it("a split paste-end marker never strands Esc (the dead-UI bug)", () => {
+    const { decode, calls } = wire();
+    decode("hi");
+    decode("\x1b[200~pasted text");
+    decode("\x1b[201");
+    decode("~");
+    decode("\x1b[27u");
+    expect(getState().input).toBe("hipasted text"); // paste content is verbatim (no added separator)
+    expect(calls).toEqual([]); // the paste ended; no stray keys swallowed
+  });
+
   it("Shift+Space split across chunks types a space (no ghost abort)", () => {
     const { decode, calls } = wire();
     decode("hi");

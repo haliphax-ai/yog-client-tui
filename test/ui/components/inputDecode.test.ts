@@ -105,6 +105,22 @@ describe("createInputDecoder", () => {
     expect(events).toEqual(["seq:\x1b[32;2u", "seq:\x1bOA"]);
   });
 
+  it("a split paste-end marker completes and never strands the decoder", () => {
+    const { events, handlers } = harness();
+    const decode = createInputDecoder(handlers);
+    // The end marker itself can land split across chunks (a big paste's
+    // tail write is as splittable as any key chord). Without holding the
+    // partial marker, the decoder stays in paste mode and silently
+    // buffers EVERY later key — Esc included — until the NEXT complete
+    // end marker: the whole UI reads as dead.
+    decode(`${PASTE_START}abc`);
+    decode("\x1b[201");
+    decode("~");
+    expect(events).toEqual(["paste:abc"]);
+    decode("\x1b[27u");
+    expect(events).toEqual(["paste:abc", "seq:\x1b[27u"]);
+  });
+
   it("under the kitty answer, the Esc key is the CSI 27u sequence", () => {
     const { events, handlers } = harness();
     const decode = createInputDecoder(handlers);
