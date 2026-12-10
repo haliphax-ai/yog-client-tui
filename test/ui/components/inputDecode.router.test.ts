@@ -5,6 +5,7 @@ import { ChatViewport } from "../../../src/ui/components/index.ts";
 import { InputComponent } from "../../../src/ui/components/index.ts";
 import { createInputDecoder } from "../../../src/ui/components/index.ts";
 import {
+  getTopLevel,
   routeChar,
   routeKey,
   setTopLevel,
@@ -128,6 +129,33 @@ describe("live input byte path", () => {
     decode("lo\nwor");
     decode("ld\x1b[201~");
     expect(getState().input).toBe("hello\nworld");
+    expect(calls).toEqual([]);
+  });
+
+  it("Shift+Space split across chunks types a space (no ghost abort)", () => {
+    const { decode, calls } = wire();
+    decode("hi");
+    // Arming: the app queries the kitty protocol at startup; the response
+    // arrives on stdin like any other sequence.
+    decode("\x1b[?1u");
+    // The chord's write(2) got split by the kernel: ESC byte alone, then
+    // the frame tail. Without the carry the ESC flushed as a char (firing
+    // the Esc cascade — aborting jobs / the turn) and "[32;2u" typed
+    // literally.
+    decode("\x1b");
+    decode("[32;2u");
+    expect(getState().input).toBe("hi ");
+    expect(calls).toEqual([]);
+  });
+
+  it("Shift+Up split across chunks hands the ring to the log", () => {
+    const { decode, calls } = wire();
+    decode("hi");
+    decode("\x1b[?1u");
+    decode("\x1b");
+    decode("[1;2A");
+    expect(getTopLevel()).toBe("log");
+    expect(getState().input).toBe("hi");
     expect(calls).toEqual([]);
   });
 });

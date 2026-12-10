@@ -136,6 +136,15 @@ function modOf(params: readonly number[]): KeyMod {
  * Printable CSI-u code points (letters, space, punctuation): unbound on
  * the textarea's key table, but the input layer's shift-demotion types
  * them — surface the raw codepoint instead of dropping the key.
+ *
+ * Shifted NAVIGATION keys (arrows, Home/End) surface too — the literal
+ * sequence sets match the kitty form before this runs, and some senders
+ * emit the UPPERASCII codepoint for a shifted key (Shift+Down as
+ * `ESC[67;2u`, the same variance the Shift+C copy binding already
+ * carries two forms for). Without the arrow finals here a sender that
+ * uppercases its codepoints drops Shift+Up/Down entirely: the decode
+ * yields undefined (not printable), so neither the sequence set nor the
+ * demotion can claim it — the ring handoff dies.
  */
 function printableCodePoint(params: readonly number[], final: string): number | undefined {
   if (final !== "u") return undefined;
@@ -146,7 +155,10 @@ function printableCodePoint(params: readonly number[], final: string): number | 
   // unclaimed — surfacing them here would have the textarea swallow
   // keys the ring's globals bind.
   if (modByte !== 2) return undefined;
-  if (cp === undefined || cp < 32 || cp > 126 || cp === 127) return undefined;
+  if (cp === undefined) return undefined;
+  // Arrow/Home/End finals in their UPPERASCII kitty form (A=65..H=72).
+  if (cp >= 65 && cp <= 72) return cp + 128;
+  if (cp < 32 || cp > 126 || cp === 127) return undefined;
   return cp;
 }
 

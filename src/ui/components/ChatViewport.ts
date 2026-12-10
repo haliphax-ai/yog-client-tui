@@ -115,6 +115,7 @@ const KITTY_ESC_SEQS: ReadonlySet<string> = new Set(["\x1b[27u"]);
 const SHIFT_DOWN_SEQS: ReadonlySet<string> = new Set([
   "\x1b[1;2B", // xterm-style
   "\x1b[66;2u", // CSI-u / Kitty
+  "\x1b[72;2u", // CSI-u / Kitty (uppercase-H senders — uppercodepoint Home)
 ]);
 
 /**

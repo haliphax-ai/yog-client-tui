@@ -123,6 +123,7 @@ const KEY_TEXT: ReadonlyMap<number, string> = new Map(
 const SHIFT_UP_SEQS: ReadonlySet<string> = new Set([
   "\x1b[1;2A", // xterm-style
   "\x1b[65;2u", // CSI-u / Kitty
+  "\x1b[72;2u", // CSI-u / Kitty (uppercase-H senders — uppercodepoint Home)
 ]);
 
 /** Textarea styles mapped onto the theme (black backing, purple left border).
