@@ -56,17 +56,13 @@ export class DrawerComponent extends BaseComponent {
       }
       lastHadRows = childRows.length > 0;
     }
-    // All-blank content (the idle spinner's retained row, #145): the
-    // retained blank and the input-side gap would stack with the log's
-    // separator into a multi-blank seam. The retained row IS the gap in
-    // this state — collapse to a single blank line. The busy edge stays
-    // row-stable: the spinner then occupies exactly the slot the retained
-    // blank held, and the gap row returns beneath it.
-    if (rows.every((row) => row.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").trim() === "")) {
-      return ST.drawer.width(cols).render("").split("\n");
-    }
-    // The gap on the INPUT side: one blank row after the block (the log's
-    // trailing separator blank is the gap on the LOG side).
+    // The gap on the INPUT side: one blank row after the block. The
+    // retained spinner slot (the idle blank above) + this gap keep the
+    // drawer at exactly two rows in both busy states — the busy edge
+    // shifts no layout rows (#145) — and the SEAM is owned one level up:
+    // composeMainPane always donates the log's trailing separator, so the
+    // single blank between the log's last row and the drawer's first is
+    // this gap in both states.
     rows.push("");
     return ST.drawer.width(cols).render(rows.join("\n")).split("\n");
   }
