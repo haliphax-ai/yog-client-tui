@@ -121,6 +121,18 @@ describe("createInputDecoder", () => {
     expect(events).toEqual(["paste:abc", "seq:\x1b[27u"]);
   });
 
+  it("lock-state bits in the modifier byte are stripped (NumLock terminal)", () => {
+    const { events, handlers } = harness();
+    const decode = createInputDecoder(handlers);
+    // A NumLock-latched terminal sends Shift+Up as `1;130A` and Esc as
+    // `27;129u`. The canonical form (lock bits masked) must reach the
+    // router, whose bindings are the lock-free literals.
+    decode("\x1b[1;130A");
+    expect(events).toEqual(["seq:\x1b[1;130A"]);
+    decode("\x1b[27;129u");
+    expect(events).toEqual(["seq:\x1b[1;130A", "seq:\x1b[27;129u"]);
+  });
+
   it("under the kitty answer, the Esc key is the CSI 27u sequence", () => {
     const { events, handlers } = harness();
     const decode = createInputDecoder(handlers);

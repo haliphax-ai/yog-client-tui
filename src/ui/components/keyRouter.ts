@@ -26,6 +26,7 @@
 import type { Component } from "./Component.ts";
 import { Binding, matches, newBinding, withHelp, withKeys } from "@oakoliver/bubbles";
 import { getState } from "../../core/index.ts";
+import { canonicalSeq } from "./seqKeys.ts";
 
 /** Top-level focus ring target. */
 export type TopLevelTarget = "log" | "input";
@@ -245,8 +246,12 @@ export function routeKey(chain: readonly Component[], seq: string, globals: Glob
     if (component.handleKey(seq) === "handled") return true;
   }
   const bindings = topLevel === "log" ? LOG_KEY_BINDINGS : INPUT_KEY_BINDINGS;
+  // The canonical form strips kitty lock-state bits (caps/num): a
+  // NumLock-latched terminal sends Esc as `27;129u`, which must match the
+  // `27u` binding. Components canonicalize their own set lookups too.
+  const canon = canonicalSeq(seq);
   for (const { binding, run } of bindings) {
-    if (matches({ toString: () => seq }, binding)) {
+    if (matches({ toString: () => canon }, binding)) {
       run(globals);
       return true;
     }

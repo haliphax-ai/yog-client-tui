@@ -40,7 +40,7 @@ import type { TextareaModel, TextareaStyles } from "@oakoliver/bubbles";
 import { newStyle } from "@oakoliver/lipgloss";
 import { BaseComponent, type KeyResult, type RenderContext } from "./Component.ts";
 import { getState, setState } from "../../core/index.ts";
-import { type SeqKey, LEGACY_SEQ_KEYS, parseSeqKey } from "./seqKeys.ts";
+import { canonicalSeq, type SeqKey, LEGACY_SEQ_KEYS, parseSeqKey } from "./seqKeys.ts";
 import { ST, CURSOR_COLOR, CURSOR_COLOR_BLUR } from "../theme.ts";
 import { completeSlash, resolveSlash, slashTokenEnd } from "../../core/index.ts";
 import { slashMenu } from "./slashMenu.ts";
@@ -435,12 +435,12 @@ export class InputComponent extends BaseComponent {
     return true;
   }
   override handleKey(seq: string): KeyResult {
-    if (SHIFT_ENTER_SEQS.has(seq)) {
+    if (SHIFT_ENTER_SEQS.has(canonicalSeq(seq))) {
       this.feed({ code: KeyCode.Enter, mod: KeyMod.Shift });
       this.commitEdit();
       return "handled";
     }
-    if (SHIFT_UP_SEQS.has(seq)) {
+    if (SHIFT_UP_SEQS.has(canonicalSeq(seq))) {
       setTopLevel("log");
       setState({}); // notify the scheduler so the blur style repaints
       return "handled";

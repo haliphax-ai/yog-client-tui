@@ -17,6 +17,7 @@ import { ChatLogComponent } from "./ChatLogComponent.ts";
 import { type FocusTarget } from "../../core/index.ts";
 import { tableState, tableStateOf, type LogEntry } from "../../core/index.ts";
 import { setTopLevel } from "./keyRouter.ts";
+import { canonicalSeq } from "./seqKeys.ts";
 import { getState, setState } from "../../core/index.ts";
 import {
   isTableScrollSeq,
@@ -237,7 +238,7 @@ export class ChatViewport extends ChatLogComponent {
 
   override handleKey(seq: string): "handled" | "unhandled" {
     // Shift+Down hands the top-level ring back to the input.
-    if (SHIFT_DOWN_SEQS.has(seq)) {
+    if (SHIFT_DOWN_SEQS.has(canonicalSeq(seq))) {
       setTopLevel("input");
       setState({}); // notify the scheduler so the input un-blurs
       return "handled";
@@ -245,12 +246,13 @@ export class ChatViewport extends ChatLogComponent {
     // The kitty protocol's CSI 27u (flag 1 disambiguates Esc — the plain
     // byte this component used to see as a char never arrives): same
     // semantics as the Esc char (leaveFocus handles both arms).
-    if (KITTY_ESC_SEQS.has(seq)) return this.leaveFocus();
+    if (KITTY_ESC_SEQS.has(canonicalSeq(seq))) return this.leaveFocus();
     // Shift+C copies / Shift+O outputs / Shift+T cycles tables backward;
     // everything else falls to the focused-table scroll keys.
-    if (SHIFT_C_SEQS.has(seq)) return this.requestCopy(true, false);
-    if (SHIFT_O_SEQS.has(seq)) return this.requestCopy(true, true);
-    return TABLE_CYCLE_SEQS.has(seq) ? this.cycleTable(-1) : this.scrollFocusedTable(seq);
+    if (SHIFT_C_SEQS.has(canonicalSeq(seq))) return this.requestCopy(true, false);
+    if (SHIFT_O_SEQS.has(canonicalSeq(seq))) return this.requestCopy(true, true);
+    const canon = canonicalSeq(seq);
+    return TABLE_CYCLE_SEQS.has(canon) ? this.cycleTable(-1) : this.scrollFocusedTable(canon);
   }
 
   override handleChar(ch: string): "handled" | "unhandled" {
