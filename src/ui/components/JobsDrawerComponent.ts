@@ -213,6 +213,17 @@ export class JobsDrawerComponent
    * these). Returns whether the event was recognized.
    */
   onJobEvent(type: string, data: Record<string, unknown>): boolean {
+    // A cascade termination (idle turn.abort) streams NOW with a reason —
+    // but the settled rows it names were often never rendered (the drawer
+    // was closed when the kill happened, so no baseline watched them run).
+    // Announce the ids from the event itself rather than diffing snapshots
+    // later: opening the drawer afterwards must not re-announce stale
+    // terminations against a fresh baseline (the operator already saw the
+    // `job.terminated` notice line).
+    if (type === "job.terminated") {
+      this.stampTerminatedBatch(data);
+      return true;
+    }
     if (type !== "job.started" && type !== "job.settled") return false;
     const id = typeof data["id"] === "string" ? data["id"] : undefined;
     if (id === undefined) return false;
@@ -313,6 +324,36 @@ export class JobsDrawerComponent
     if (this.announce === undefined) return;
     if (job.state !== "terminated") return;
     this.announce(job.state, `${job.id} (${job.termReason ?? "terminated"})`);
+  }
+
+  /** A `job.terminated` event (the cascade): terminate every named row in
+   *  place (running OR settled-but-pending — the operator killed them all)
+   *  and re-baseline the fingerprints so no later poll re-announces the
+   *  same terminations against a fresh snapshot. */
+  private stampTerminatedBatch(data: Record<string, unknown>): void {
+    const ids = new Set(
+      Array.isArray(data["jobs"])
+        ? data["jobs"].filter((v): v is string => typeof v === "string")
+        : [],
+    );
+    if (ids.size === 0) return;
+    const reason = typeof data["reason"] === "string" ? data["reason"] : undefined;
+    const rows = [...(this.jobInputs ?? [])];
+    let changed = false;
+    const next = rows.map((row) => {
+      if (!ids.has(row.id)) return row;
+      changed = true;
+      return {
+        ...row,
+        state: "terminated",
+        ...(reason !== undefined ? { termReason: reason } : {}),
+        ...(row.endedAt === undefined ? { endedAt: Date.now() } : {}),
+      };
+    });
+    if (!changed) return;
+    this.renderRows(next);
+    this.jobInputs = next;
+    this.fingerprints = next.map(fingerprintOf);
   }
 
   /** Rebuild the visible rows from the input list (event-fed updates). */

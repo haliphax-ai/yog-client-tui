@@ -279,6 +279,47 @@ describe("JobsDrawerComponent — poll transition notices", () => {
     await fresh.poll();
     expect(announced).toEqual([]);
   });
+
+  it("job.terminated stamps the named rows and re-baselines (no later re-announce)", async () => {
+    // The cascade path: two jobs live in the event-fed set, the operator
+    // idle-aborts. The event names both; the rows flip to terminated() and
+    // the fingerprint baseline absorbs the terminations — a later poll
+    // that sees the SAME terminated rows announces nothing extra.
+    const { view, announced, setRows } = openWith([
+      job({ id: "bg_1", state: "running" }),
+      job({ id: "bg_2", state: "finished", endedAt: Date.now() }),
+    ]);
+    await vi.waitFor(() => expect(getState().jobRows).toHaveLength(2));
+    expect(announced).toEqual([]);
+    expect(
+      view.onJobEvent("job.terminated", { jobs: ["bg_1", "bg_2"], reason: "operator abort" }),
+    ).toBe(true);
+    const rows = getState().jobRows ?? [];
+    expect(rows.find((r) => r.join(" ").includes("bg_1"))!.join(" ")).toContain(
+      "terminated(operator abort)",
+    );
+    expect(rows.find((r) => r.join(" ").includes("bg_2"))!.join(" ")).toContain(
+      "terminated(operator abort)",
+    );
+    // The poll then reports the same terminated rows from the server:
+    // already re-baselined — the transition diff stays silent.
+    setRows([
+      job({ id: "bg_1", state: "terminated", termReason: "operator abort" }),
+      job({ id: "bg_2", state: "terminated", termReason: "operator abort" }),
+    ]);
+    await view.poll();
+    expect(announced).toEqual([]);
+  });
+
+  it("job.terminated with no matching known rows is a no-op (unknown ids)", async () => {
+    const { view, announced } = openWith([job({ id: "bg_1", state: "running" })]);
+    await vi.waitFor(() => expect(getState().jobRows).toHaveLength(1));
+    expect(view.onJobEvent("job.terminated", { jobs: ["bg_404"], reason: "operator abort" })).toBe(
+      true,
+    );
+    expect((getState().jobRows ?? [])[0]!.join(" ")).not.toContain("terminated");
+    expect(announced).toEqual([]);
+  });
 });
 
 describe("JobsDrawerComponent — /jobs + the Esc cascade", () => {
