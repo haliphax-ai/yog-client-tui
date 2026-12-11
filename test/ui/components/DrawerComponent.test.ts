@@ -145,11 +145,13 @@ describe("DrawerComponent + registry", () => {
   });
 
   it("an all-blank child set collapses to the single gap row", () => {
-    registerDrawerChild(new class extends BaseComponent {
-      override render(): string[] {
-        return [""]; // the idle spinner's retained row (#145)
-      }
-    }());
+    registerDrawerChild(
+      new (class extends BaseComponent {
+        override render(): string[] {
+          return [""]; // the idle spinner's retained row (#145)
+        }
+      })(),
+    );
     const rows = new DrawerComponent().render({ cols: 40 });
     // All-blank content: the retained blank would stack with the gap and
     // the log's separator into a multi-blank seam. One row — the gap — in
