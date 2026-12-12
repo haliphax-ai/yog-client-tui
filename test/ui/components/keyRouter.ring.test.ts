@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { resetForTests } from "../../../src/core/index.ts";
 
 import {
   BaseComponent,
@@ -47,8 +48,12 @@ function spyGlobals() {
     focusPrev: () => calls.push("focusPrev"),
     scrollBy: (d) => calls.push(`scrollBy:${d}`),
     jump: (t) => calls.push(`jump:${t}`),
+    shiftEnter: () => calls.push("shiftEnter"),
     submit: () => calls.push("submit"),
     abortTurn: () => calls.push("abortTurn"),
+    dismissEsc: () => false,
+    abortBackgroundJobs: () => undefined,
+    toggleJobs: () => undefined,
     pageRows: () => 24,
   };
   return { globals, calls };
@@ -56,6 +61,7 @@ function spyGlobals() {
 
 describe("top-level focus ring", () => {
   beforeEach(() => {
+    resetForTests();
     setTopLevel("input");
   });
 

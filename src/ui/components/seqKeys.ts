@@ -44,10 +44,18 @@ const LEGACY_SEQ_KEYS: Readonly<Record<string, SeqKey>> = {
   "\x1bB": { code: 66, mod: KeyMod.Alt | KeyMod.Shift }, // alt+shift+b
 };
 
-/** Modifier bits for a CSI parameter byte (xterm encoding: value-1 is a
- *  shift+alt+ctrl bitmask; 0/absent means no modifiers). */
+/**
+ * Modifier bits for a CSI parameter byte. The wire value is 1 + a bitmask;
+ * kitty's full alphabet extends past xterm's shift+alt+ctrl with
+ * super/hyper/meta and — critically — the LOCK states (caps 64, num 128),
+ * which report keyboard STATE, not key semantics. A terminal with NumLock
+ * latched sends Shift+Up as `ESC[1;130A` (1 + 128 + 1) and plain Esc as
+ * `ESC[27;129u` (1 + 128): byte-identical keys with a dead modifier byte.
+ * The lock bits are stripped BEFORE matching, everywhere.
+ */
+const LOCK_BITS = 0b1100_0000; // caps_lock | num_lock
 function modFor(param: number): number {
-  const bits = param - 1;
+  const bits = (param - 1) & ~LOCK_BITS;
   if (bits < 0 || bits > 7) return KeyMod.None;
   return (
     ((bits & 1) !== 0 ? KeyMod.Shift : KeyMod.None) |
@@ -119,9 +127,118 @@ function parseSeqKey(seq: string): SeqKey | undefined {
   const match = /^([\d;]*)([A-Za-z~])$/.exec(seq.slice(2));
   if (match === null) return undefined;
   const params = (match[1] as string) === "" ? [] : (match[1] as string).split(";").map(Number);
-  const code = codeForFinal(match[2] as string, params);
+  const bridge = csiULetter(params);
+  if (bridge !== undefined) return bridge; // ctrl+letter under kitty encoding
+  const code =
+    codeForFinal(match[2] as string, params) ?? printableCodePoint(params, match[2] as string);
   if (code === undefined) return undefined;
-  const mod = params.length >= 2 ? modFor(params[1] ?? 0) : KeyMod.None;
-  return { code, mod };
+  return { code, mod: modOf(params) };
 }
+
+/** The modifier bits from a CSI-u parameter list (None when absent). */
+function modOf(params: readonly number[]): KeyMod {
+  return params.length >= 2 ? modFor(params[1] ?? 0) : KeyMod.None;
+}
+
+/**
+ * Printable CSI-u code points (letters, space, punctuation): unbound on
+ * the textarea's key table, but the input layer's shift-demotion types
+ * them — surface the raw codepoint instead of dropping the key.
+ *
+ * Shifted NAVIGATION keys (arrows, Home/End) surface too — the literal
+ * sequence sets match the kitty form before this runs, and some senders
+ * emit the UPPERASCII codepoint for a shifted key (Shift+Down as
+ * `ESC[67;2u`, the same variance the Shift+C copy binding already
+ * carries two forms for). Without the arrow finals here a sender that
+ * uppercases its codepoints drops Shift+Up/Down entirely: the decode
+ * yields undefined (not printable), so neither the sequence set nor the
+ * demotion can claim it — the ring handoff dies.
+ */
+function printableCodePoint(params: readonly number[], final: string): number | undefined {
+  if (final !== "u") return undefined;
+  const [cp, modByte] = params;
+  if (cp === undefined || !isShiftOnlyByte(modByte)) return undefined;
+  // Arrow/Home/End finals in their UPPERASCII kitty form (A=65..H=72).
+  if (cp >= 65 && cp <= 72) return cp + 128;
+  if (cp < 32 || cp > 126 || cp === 127) return undefined;
+  return cp;
+}
+
+/** True when the CSI-u modifier byte carries shift and nothing else —
+ *  lock bits (caps/num) are keyboard STATE, not key semantics, and are
+ *  masked first (a NumLock-latched terminal sends shift keys with
+ *  modByte 130, not 2). */
+function isShiftOnlyByte(modByte: number | undefined): boolean {
+  return modByte !== undefined && (modByte - 1) & ~LOCK_BITS
+    ? ((modByte - 1) & ~LOCK_BITS) === 1
+    : false;
+}
+
+/**
+ * The kitty CSI-u ctrl+letter form (ESC[<cp>;5u) bridges to the C0 control
+ * code the textarea layer binds ({Ctrl, 1..26}). Only plain ctrl+letter
+ * bridges — ctrl+j stays unclaimed (the key router owns it as the jobs-
+ * drawer toggle) and shifted/alt/ctrl+shift combos fall through. The
+ * legacy C0 path (the input char loop) covers terminals without the
+ * protocol, so this only fires when a terminal reports modified keys.
+ */
+function csiULetter(params: readonly number[]): SeqKey | undefined {
+  const [cp, modByte] = params;
+  // ctrl alone (lock-state masked — a num_lock-latched terminal sends
+  // ctrl as modByte 133, not 5).
+  if (modByte === undefined || ((modByte - 1) & ~LOCK_BITS) !== 4) return undefined;
+  if (cp === undefined || cp < 97 || cp > 122 || cp === 106) return undefined;
+  return { code: cp - 96, mod: KeyMod.Ctrl };
+}
+/**
+ * The canonical form of an escape sequence: the modifier parameter byte
+ * with the kitty lock-state bits (caps 64, num 128) stripped. All literal
+ * sequence sets match against the CANONICAL form — a NumLock-latched
+ * terminal sends Shift+Up as `ESC[1;130A` and Esc as `ESC[27;129u`, which
+ * are byte-identical keys to `ESC[1;2A` / `ESC[27u` once the lock state is
+ * masked. Sequences without a modifier parameter pass through untouched;
+ * non-CSI input is returned as-is.
+ */
+export function canonicalSeq(seq: string): string {
+  const parsed = parseCanonicalParts(seq);
+  if (parsed === undefined) return seq;
+  return rebuildCanonical(parsed, seq);
+}
+
+/** The canonical-decode inputs: params + final byte, or undefined when
+ *  `seq` is not a modifier-parameterized CSI sequence. */
+function parseCanonicalParts(seq: string): { params: string[]; final: string } | undefined {
+  if (!seq.startsWith("\x1b[")) return undefined;
+  const match = /^([\d;]*)([A-Za-z~])$/.exec(seq.slice(2));
+  if (match === null) return undefined;
+  const params = (match[1] as string) === "" ? [] : (match[1] as string).split(";");
+  if (params.length < 2) return undefined;
+  return { params, final: match[2] as string };
+}
+
+/** The masked modifier value with lock bits stripped (1 = none). */
+function maskedMod(wire: number): number {
+  return ((wire - 1) & ~LOCK_BITS) + 1;
+}
+
+/** Rebuild the canonical sequence from parsed parts + the original. */
+function rebuildCanonical(parts: { params: string[]; final: string }, original: string): string {
+  const mod = Number(parts.params[1]);
+  if (!Number.isFinite(mod) || mod < 65) return original; // no lock bits set
+  const masked = maskedMod(mod);
+  // A trailing `;13~` tail is xterm modifyOtherKeys' CODEPOINT parameter
+  // (`27;<mod>;<cp>~`) — only the modifier is masked; dropping parameters
+  // there would corrupt the codepoint. The drop-to-parameterless rewrite
+  // is only valid for the two-parameter kitty form.
+  const modifyOtherKeys = parts.params.length >= 3 && parts.final === "~";
+  if (masked === 1 && !modifyOtherKeys) {
+    // Fully masked to "no modifiers": drop the parameter entirely so the
+    // canonical form matches the modifier-less literal (Esc: `27;129u` →
+    // `27u`, the exact string the router binds).
+    return `\x1b[${parts.params[0] as string}${parts.final}`;
+  }
+  parts.params[1] = String(masked);
+  return `\x1b[${parts.params.join(";")}${parts.final}`;
+}
+
 export { type SeqKey, parseSeqKey, LEGACY_SEQ_KEYS };

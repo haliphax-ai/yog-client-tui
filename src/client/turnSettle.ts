@@ -58,6 +58,14 @@ export type Recover = (turnId: string) => Promise<boolean>;
  *   (an older server that silently drops the turn): recover the stored
  *   turn when its id is known — the events are persisted server-side —
  *   and only report a bare failure when recovery is impossible or empty.
+ *
+ * The direct-abort branch (yog#146 — the "aborted turn rendered twice"
+ * case): a scoped `turn.aborted` has ALREADY rendered through the live
+ * stream's UI callbacks, so the outcome must not re-enter the recovery
+ * path — a `turn.get` replay would re-fire every callback (the user
+ * watched the ⚙️ call row, the ⏹️ abort notice, then the same rows
+ * again). Return a bare aborted outcome (the event already did the
+ * rendering; `sawAborted` is all the outcome needs).
  */
 export async function settleTurn(
   sessionId: string,
@@ -67,9 +75,13 @@ export async function settleTurn(
 ): Promise<TurnOutcome> {
   const { observed } = turn;
   const interrupted = !raced.terminalWon && raced.streamError !== undefined;
-  if (interrupted)
-    return await settleInterrupted(sessionId, turn, raced.streamError as Error, recover);
-  if (observed.sawFinished) return directOutcome(observed);
+  // An observed terminal short-circuits before recovery: a scoped
+  // turn.aborted has already rendered through the live stream, and the
+  // recovery replay would re-fire every callback (the aborted turn
+  // rendered twice — yog#146). The recovery path serves a stream that
+  // died BEFORE its terminal; an observed terminal is the opposite case.
+  const sawTerminal = observed.sawAborted || observed.sawFinished;
+  if (sawTerminal) return directOutcome(observed);
   if (observed.turnId !== undefined) {
     const recovered = await recover(observed.turnId);
     const silentReplay =

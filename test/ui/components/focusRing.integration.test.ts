@@ -45,8 +45,12 @@ describe("top-level focus ring — integration with real components", () => {
       focusPrev: () => viewport.cycleFocus(-1),
       scrollBy: (delta) => calls.push(`scrollBy:${delta}`),
       jump: (top) => calls.push(`jump:${top}`),
+      shiftEnter: () => calls.push("shiftEnter"),
       submit: () => calls.push("submit"),
       abortTurn: () => calls.push("abortTurn"),
+      dismissEsc: () => false,
+      abortBackgroundJobs: () => undefined,
+      toggleJobs: () => undefined,
       pageRows: () => 24,
     };
     return { viewport, input, chain, globals, calls };
@@ -128,8 +132,12 @@ describe("top-level focus ring — input blur styling", () => {
       focusPrev: () => viewport.cycleFocus(-1),
       scrollBy: () => {},
       jump: () => {},
+      shiftEnter: () => input.shiftEnter(),
       submit: () => {},
       abortTurn: () => {},
+      dismissEsc: () => false,
+      abortBackgroundJobs: () => {},
+      toggleJobs: () => {},
       pageRows: () => 24,
     };
     return { chain, globals, input };
