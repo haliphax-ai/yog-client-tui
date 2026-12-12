@@ -388,7 +388,13 @@ export class JobsDrawerComponent
       Math.max(0, ctx.cols - 2),
       false,
     );
-    return [head, ...renderTable(table, ctx.cols - 2, { widths: layout.widths })];
+    return [
+      head,
+      ...renderTable(table, ctx.cols - 2, {
+        widths: layout.widths,
+        margin: { top: false, bottom: false },
+      }),
+    ];
   }
 }
 
