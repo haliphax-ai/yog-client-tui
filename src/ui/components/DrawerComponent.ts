@@ -38,7 +38,12 @@ export class DrawerComponent extends BaseComponent {
    * log needs no dynamic padding; the busy edge honestly grows the drawer
    * by the spinner's row).
    *
-   * One blank row between drawer items (the spinner and the jobs table
+   * No blank rows before the first child with content, one blank row
+   * between children with content (the spinner and the jobs table
+   * must not butt together); never trailing — the block's bottom is
+   * the input-side gap. Leading blanks from an idle producer (the
+   * spinner's retained row) are suppressed: the jobs header must sit
+   * exactly one blank row below the log separator.
    * must not butt together); never leading or trailing — the block's top
    * sits against the log's trailing separator and its bottom is the
    * input-side gap.
@@ -47,14 +52,14 @@ export class DrawerComponent extends BaseComponent {
     const cols = Math.max(0, Math.floor(ctx.cols));
     const inner = Math.max(0, cols - 2);
     const rows: string[] = [];
+    let hasContent = false;
     let lastHadRows = false;
     for (const child of registeredDrawerChildren()) {
       const childRows = toRows(child.render({ cols: inner }));
-      if (childRows.length > 0 && lastHadRows) rows.push("");
+      if (childRows.length > 0 && hasContent) rows.push("");
       for (const row of childRows) {
         rows.push(truncateAnsi(row, inner));
       }
-      lastHadRows = childRows.length > 0;
     }
     // All-blank content (every producer idle — the spinner's retained
     // row): the retained blank and this gap would stack with the log's

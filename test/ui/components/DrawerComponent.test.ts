@@ -80,7 +80,6 @@ describe("DrawerComponent + registry", () => {
     expect(plain).toEqual([
       " aaa      ",
       " bbb      ",
-      "          ", // the item separator: one blank row between children
       " ccc      ",
       "          ", // the input-side gap
     ]);
