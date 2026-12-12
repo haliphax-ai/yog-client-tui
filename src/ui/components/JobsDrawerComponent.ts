@@ -377,7 +377,7 @@ export class JobsDrawerComponent
     void this.poll();
     const rows: string[][] = (getState().jobRows ?? []).map((cells) => [...cells]);
     const head = ST.system.render("⏳ background jobs");
-    if (rows.length === 0) return [head, ST.system.render("(none)")];
+    if (rows.length === 0) return [ST.system.render("⏳ background jobs (none)")];
     // The shared table engine (the chat log's model-table renderer): box
     // borders, bold header, zebra rows — and its layout solver for
     // overflow (shrinkwrap → divide → expand), which the hand-rolled
