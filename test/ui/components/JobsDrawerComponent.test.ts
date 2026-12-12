@@ -132,7 +132,7 @@ describe("JobsDrawerComponent", () => {
     view.toggle();
     await vi.waitFor(() => expect(getState().jobRows).toEqual([]));
     const plain = view.render({ cols: 80 }).map(stripAnsi);
-    expect(plain.join("\n")).toContain("(no background jobs)");
+    expect(plain.join("\n")).toContain("⏳ background jobs (none)");
   });
 
   it("keeps the previous rows when a poll fails (best-effort)", async () => {
